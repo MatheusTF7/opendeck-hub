@@ -14,7 +14,10 @@ npm run build
 
 - `src/core`: cartas, embaralhamento, vazas e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`.
-- `src/ui`: `CardScene` anima cartas para qualquer jogo; `TresseteTable` é a mesa do tressete.
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `TresseteTable` é a mesa do tressete.
+- `src/assets`: artes das cartas em SVG (`<número>-<naipe>.svg`; 1 = ás, 11 = valete, 12 = dama, 13 = rei).
+
+A cena recebe a posição final de cada carta e anima a diferença. Cada carta mantém o mesmo elemento a partida toda: `Placement.from` diz qual carta vira qual (do monte para a mão, da mesa para as vazas).
 
 Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), então as cartas dos outros nunca saem do host.
 
@@ -30,7 +33,7 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 ## Etapas
 
 - [x] Regras, testes e mesa em um único aparelho
-- [ ] Animações completas: embaralhar, cortar, distribuir, jogar e recolher
+- [x] Animações completas: embaralhar, cortar, distribuir, jogar e recolher
 - [ ] Partida em LAN, com o PC como host provisório e reconexão
 - [ ] App Android como host
 - [ ] Segundo jogo
