@@ -21,6 +21,7 @@ function choose(game: AnyGame, seats: number): GameChoice {
 
 export function describePlayers({ seatOptions, partners }: AnyGame): string {
   const [min, max] = [seatOptions[0]!, seatOptions.at(-1)!];
+  if (partners && min === 2) return '2 jogadores, ou 4 em duplas';
   return `${min === max ? min : `${min} a ${max}`} jogadores${partners ? ', em duplas' : ''}`;
 }
 

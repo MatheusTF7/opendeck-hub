@@ -1,4 +1,4 @@
-import { rankOf, suitOf, type Card, type Rank, type Suit } from '../core/cards';
+import { isJoker, rankOf, suitOf, type Card, type Rank, type Suit } from '../core/cards';
 import backUrl from '../assets/back-red-min.svg?url';
 
 const files = import.meta.glob<string>('../assets/*-{espadas,copas,paus,ouros}.svg', {
@@ -21,5 +21,5 @@ export function artUrl(card: Card): string {
 
 /** Baixa as artes antes do jogo, para nenhuma carta virar em branco. */
 export function preloadArt(cards: readonly Card[]): void {
-  for (const url of [backUrl, ...cards.map(artUrl)]) new Image().src = url;
+  for (const url of [backUrl, ...cards.filter((card) => !isJoker(card)).map(artUrl)]) new Image().src = url;
 }

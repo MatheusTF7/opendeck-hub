@@ -201,6 +201,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .card[data-look] .front::after { content: ''; position: absolute; inset: 0; background: #12313d; opacity: 0; transition: opacity 0.2s; }
 .card[data-look='blocked'] .front::after { opacity: 0.38; }
 .card[data-look='selected'] .front { box-shadow: 0 0 0 3px var(--accent); }
+.card[data-look='target'] .side { box-shadow: 0 0 0 1px #a3aeb1, 0 0 0 4px var(--accent); }
+.joker .index { color: var(--red); }
+.joker .word { position: absolute; inset: 0 8% 0 auto; writing-mode: vertical-rl; text-align: center; font-size: calc(var(--card-w) * 0.24); font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; }
 
 .plate {
   position: absolute;
@@ -220,6 +223,12 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .plate.side-2 { translate: -50% 0; }
 .plate.side-2.beside { translate: 0 0; }
 .plate.side-3 { left: 6px; }
+
+/* Rótulos sobre as cartas da mesa: canastras, donos dos jogos, tamanho do lixo. */
+.tags { position: absolute; inset: 0; z-index: 200; pointer-events: none; }
+.tags span { position: absolute; padding: 0 6px; border-radius: 5px; background: var(--table-deep); white-space: nowrap; }
+.tags .owner { padding: 0; background: none; color: var(--muted); }
+.tags .clean { background: var(--accent); color: #1f1603; font-weight: 650; }
 
 .prompt {
   position: absolute;
@@ -260,6 +269,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .result table { width: 100%; border-collapse: collapse; }
 .result th, .result td { padding: 8px 0 8px 8px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
 .result th:first-child { padding-left: 0; text-align: left; }
+.result tbody th { white-space: nowrap; }
 .result thead th { font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
 .result p { margin: 12px 0 20px; font-size: 0.875rem; color: var(--muted); }
 .result table + button { margin-top: 20px; }

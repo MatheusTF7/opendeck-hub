@@ -1,4 +1,4 @@
-import { buildDeck, rankOf, RANKS, suitOf, type Card } from '../core/cards';
+import { buildDeck, RANKS, type Card } from '../core/cards';
 import { arrange } from '../core/melds';
 import { neighbor, type Seat } from '../core/table';
 import type {
@@ -11,7 +11,7 @@ import { BaseTable, handKey, type Geometry } from './baseTable';
 import { preloadArt } from './cardArt';
 import { deckKey } from './deck';
 import { h } from './dom';
-import { SUIT_SYMBOL, type Placement } from './scene';
+import { cardText, type Placement } from './scene';
 import type { TablePort } from './table';
 
 const STOCK_TAP = 'stock';
@@ -19,17 +19,12 @@ const STOCK_TAP = 'stock';
 const STOCK_SHOWN = 14;
 const PACKET = 3;
 const stockKey = (index: number) => `stock-${index}`;
-const cardText = (card: Card) => rankOf(card) + SUIT_SYMBOL[suitOf(card)];
 
 export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, BatidinhaAction> {
-  /** A ordem que cada um deu à própria mão. Só existe neste aparelho. */
-  private readonly orders = new Map<Seat, Card[]>();
-  private dragging: { card: Card; x: number } | null = null;
   /** De onde saiu a última carta comprada, enquanto ela vai para a mão. */
   private drawn: { seat: Seat; key: string } | null = null;
   /** Quem acabou de descartar ou bater: as cartas saem da mão dele. */
   private source: Seat | null = null;
-  private geometry: Geometry | null = null;
   private lastKeys: string[] = [];
 
   constructor(root: HTMLElement, port: TablePort<BatidinhaEvent, BatidinhaView, BatidinhaAction>) {
@@ -61,7 +56,6 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
   }
 
   protected reset(): void {
-    this.dragging = null;
     this.drawn = null;
     this.source = null;
   }
@@ -138,36 +132,14 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
 
   // ---- A mão ----
 
-  /** A mão na ordem de quem joga; cartas novas entram no fim. */
-  private hand(): Card[] {
-    const { seat, hand } = this.view;
-    const known = (this.orders.get(seat) ?? []).filter((card) => hand.includes(card));
-    return [...known, ...hand.filter((card) => !known.includes(card))];
+  protected override get sortable(): boolean {
+    return true;
   }
 
   private organize(): void {
     const { melds, loose } = arrange(this.view.hand);
     this.orders.set(this.view.seat, [...melds.flat(), ...loose]);
     void this.layout();
-  }
-
-  protected override drag(id: string, x: number | null): void {
-    const hand = this.hand();
-    const card = id as Card;
-    if (x === null || this.busy || this.concealed || !this.geometry || !hand.includes(card)) {
-      if (!this.dragging) return;
-      this.dragging = null;
-      if (!this.busy) void this.layout(150);
-      return;
-    }
-    const step = this.handStep(this.geometry, hand.length);
-    const middle = this.geometry.sides[0].x;
-    const slot = Math.round((x - middle) / step + (hand.length - 1) / 2);
-    const others = hand.filter((other) => other !== card);
-    others.splice(Math.min(Math.max(slot, 0), others.length), 0, card);
-    this.orders.set(this.view.seat, others);
-    this.dragging = { card, x };
-    void this.layout(90);
   }
 
   protected tap(id: string): void {
@@ -341,7 +313,6 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
   // ---- Posições ----
 
   protected place(geometry: Geometry): Placement[] {
-    this.geometry = geometry;
     const { center, cardWidth, cardHeight } = geometry;
     const { view, drawn } = this;
     const active = this.myTurn && !this.concealed && !this.busy;
@@ -380,11 +351,9 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
 
     placements.push(
       ...this.hands(geometry, {
-        hand: this.hand(),
         look: (card) => ({
           look: this.lookOf(card),
-          raise: card === this.selected ? 0.18 : card === this.dragging?.card ? 0.1 : 0,
-          ...(card === this.dragging?.card && { x: this.dragging.x }),
+          raise: card === this.selected ? 0.18 : 0,
         }),
         origin: (seat, index, card) => {
           if (drawn?.seat !== seat) return undefined;

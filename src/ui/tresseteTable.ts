@@ -235,7 +235,6 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     const placements = [
       ...this.wonPlacements(geometry),
       ...this.hands(geometry, {
-        hand: this.view.hand,
         look: (card) => ({ look: this.lookOf(card), raise: card === this.selected ? 0.18 : 0 }),
       }),
     ];

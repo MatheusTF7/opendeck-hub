@@ -1,6 +1,6 @@
 # OpenDeck Hub
 
-Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (4 jogadores, em duplas) e **batidinha** (pife ou cacheta, de 2 a 4 jogadores).
+Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (4 jogadores, em duplas), **batidinha** (pife ou cacheta, de 2 a 4 jogadores) e **buraco** (2 jogadores, ou 4 em duplas).
 
 ```
 npm install
@@ -16,9 +16,9 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 
 ## Organização
 
-- `src/core`: cartas (um ou dois baralhos), embaralhamento, vazas, trincas e sequências (`melds.ts`) e `Match`, a partida autoritativa. Não conhece tela nem rede.
+- `src/core`: cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
-- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable` e `BatidinhaTable` são as mesas, e `tables.ts` liga cada jogo à sua mesa.
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela), e `tables.ts` liga cada jogo à sua mesa.
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
@@ -103,6 +103,23 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 - Cada um começa com 7 ou 10 vidas. Quem não bateu perde 1, ou 2 se a batida usou também a carta extra. Sem vidas, está fora. Em "Uma rodada", quem bate vence.
 - Não há corte. Começa quem joga depois do carteador, no sentido anti-horário. Quando o monte acaba, o lixo é embaralhado e volta, menos a carta de cima.
 
+## Regras do buraco
+
+Provisórias: são as mais comuns no Brasil, à espera do caderno de regras. Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
+
+- Dois baralhos, 11 cartas para cada um e dois mortos de 11. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
+- Na vez: comprar uma do monte ou pegar o lixo inteiro, baixar o que quiser e descartar uma.
+- Lixo aberto: todas as cartas ficam à vista e se pega sem condição; se havia uma só, ela não pode ser descartada na mesma vez. Lixo fechado: só se pega usando a carta de cima na hora, com duas ou mais da mão ou em um jogo da dupla.
+- Jogos: sequências de 3 ou mais do mesmo naipe, com o ás em qualquer ponta ou nas duas. Trincas são opcionais e podem repetir naipe.
+- Curingas: os 2 e, se a mesa quiser, os coringas. No máximo um por jogo. O 2 do próprio naipe no lugar dele não suja. Quando o jogo cresce, o curinga muda de lugar se precisar.
+- Os parceiros completam os jogos um do outro. Ninguém mexe nos da outra dupla.
+- Canastra: 7 cartas ou mais. Limpa vale 200; suja, 100; de 13 cartas limpas, 500; de ás a ás limpa, 1000.
+- Quem fica sem cartas pela primeira vez na dupla pega um morto: na hora, se baixou todas; na vez seguinte, se descartou a última.
+- Para bater, a dupla precisa já ter pegado o morto e ter uma canastra limpa (ou qualquer uma, se combinado). Bater vale 100.
+- Pontos: ás 15; 2 e de 8 a rei 10; de 3 a 7, 5; coringa 20. As cartas da mão descontam, e a dupla que não pegou o morto perde 100.
+- Se o monte acabar, um morto entra no lugar. Sem morto, a rodada termina e ninguém ganha pela batida.
+- Vence quem passar do alvo (1500, 3000 ou 5000) com mais pontos no fim de uma rodada; empate leva a outra.
+
 ## Etapas
 
 - [x] Regras, testes e mesa em um único aparelho
@@ -112,4 +129,5 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 - [ ] App Android como host (pausado; falta testar em um celular)
 - [x] Hub: escolha de jogo e mesas de 2 a 4 jogadores
 - [x] Segundo jogo: batidinha
+- [ ] Buraco: jogável com regras provisórias; falta conferir com o caderno de regras
 - [ ] Bluetooth, se fizer falta

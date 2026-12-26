@@ -1,4 +1,4 @@
-import { rankOf, suitOf, type Card, type Rank, type Suit } from '../core/cards';
+import { isJoker, rankOf, suitOf, type Card, type Rank, type Suit } from '../core/cards';
 import { artUrl, BACK_URL } from './cardArt';
 import { h, wait } from './dom';
 
@@ -18,7 +18,10 @@ export const SUIT_NAME: Record<Suit, string> = {
 const RANK_NAME: Partial<Record<Rank, string>> = { A: 'ás', J: 'valete', Q: 'dama', K: 'rei' };
 
 export const cardName = (card: Card) =>
-  `${RANK_NAME[rankOf(card)] ?? rankOf(card)} de ${SUIT_NAME[suitOf(card)]}`;
+  isJoker(card) ? 'coringa' : `${RANK_NAME[rankOf(card)] ?? rankOf(card)} de ${SUIT_NAME[suitOf(card)]}`;
+/** Nome curto, para os avisos: "7♠". */
+export const cardText = (card: Card) =>
+  isJoker(card) ? 'coringa' : rankOf(card) + SUIT_SYMBOL[suitOf(card)];
 
 export interface Point {
   x: number;
@@ -39,7 +42,8 @@ export interface Placement extends Point {
   rotation?: number;
   scale?: number;
   delay?: number;
-  look?: 'playable' | 'selected' | 'blocked' | undefined;
+  /** target: as cartas escolhidas podem ir para cá. */
+  look?: 'playable' | 'selected' | 'blocked' | 'target' | undefined;
   /** O que o toque informa; sem isto e sem `look`, a carta não responde. */
   tap?: string;
   /** Nome para leitores de tela quando não é uma carta aberta. */
@@ -60,8 +64,8 @@ export class CardScene {
   readonly element = h('div', { className: 'scene' });
   private readonly cards = new Map<string, CardElement>();
 
-  /** `onDrag` recebe a posição horizontal do dedo na mesa, e null ao soltar. */
-  constructor(onTap: (id: string) => void, onDrag: (id: string, x: number | null) => void) {
+  /** `onDrag` recebe a posição do dedo na mesa, e null ao soltar. */
+  constructor(onTap: (id: string) => void, onDrag: (id: string, at: Point | null) => void) {
     const idOf = (event: Event) =>
       (event.target as Element).closest<HTMLElement>('[data-tap]')?.dataset.tap;
     let dragged = false;
@@ -74,12 +78,12 @@ export class CardScene {
       const id = idOf(event);
       dragged = false;
       if (!id || !event.isPrimary) return;
-      const startX = event.clientX;
-      const left = this.element.getBoundingClientRect().left;
+      const { clientX: startX, clientY: startY } = event;
+      const { left, top } = this.element.getBoundingClientRect();
       const move = (next: PointerEvent) => {
         if (next.pointerId !== event.pointerId) return;
-        dragged ||= Math.abs(next.clientX - startX) > DRAG_START;
-        if (dragged) onDrag(id, next.clientX - left);
+        dragged ||= Math.hypot(next.clientX - startX, next.clientY - startY) > DRAG_START;
+        if (dragged) onDrag(id, { x: next.clientX - left, y: next.clientY - top });
       };
       const end = (next: PointerEvent) => {
         if (next.pointerId !== event.pointerId) return;
@@ -192,6 +196,14 @@ const picture = (src: string) => h('img', { src, alt: '', draggable: false });
 
 /** Arte original com índice grande no canto: a carta continua legível sobreposta na mão. */
 function createFront(card: Card): HTMLElement {
+  if (isJoker(card)) {
+    return h(
+      'span',
+      { className: 'side front joker' },
+      h('span', { className: 'index' }, h('b', {}, '★\uFE0E')),
+      h('span', { className: 'word' }, 'CORINGA'),
+    );
+  }
   const suit = suitOf(card);
   const color = suit === 'H' || suit === 'D' ? 'red' : 'black';
   return h(
