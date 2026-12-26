@@ -14,13 +14,16 @@
     "deploy": "npm run build:web && wrangler deploy",
     "preview": "vite preview --configLoader runner",
     "android": "npm run build && cap sync android && cd android && .\\gradlew assembleDebug",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:pages": "npm run check && vite build --configLoader runner --mode pages --outDir dist-web",
+    "deploy:pages": "npm run build:pages && gh-pages -d dist-web --nojekyll"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.1",
     "@cloudflare/workers-types": "^5.20261223.1",
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
+    "gh-pages": "^6.3.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
@@ -30,6 +33,7 @@
   "dependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.1",
+    "qr": "^0.7.2",
     "uqr": "^0.1.3"
   }
 }

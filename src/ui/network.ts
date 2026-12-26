@@ -3,10 +3,12 @@ import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import type { Seat } from '../core/table';
 import { savedName, saveName, type HostLink, type LinkHandlers } from '../net/client';
 import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
+import type { QrInvite } from '../net/qrLink';
 import { findGame } from '../games';
 import { h } from './dom';
 import { deckPicker } from './deckPicker';
 import { describeChoice, gamePicker, seatGroups } from './gamePicker';
+import { openQrInvite } from './qrInvite';
 import type { AnyPort, GameTable } from './table';
 import { tableOf } from './tables';
 import { keepScreenOn } from './wakeLock';
@@ -17,6 +19,10 @@ interface NetworkOptions {
   connect(handlers: LinkHandlers): HostLink;
   /** A sala roda neste aparelho: sair dela a fecha para todos. */
   hosting: boolean;
+  /** Chamar alguém sem depender de serviço nenhum; só para quem hospeda no navegador. */
+  invite?: () => Promise<QrInvite>;
+  /** Convidado de uma sala sem endereço: só o anfitrião pode chamar mais gente. */
+  joinedByQr?: boolean;
   onExit(): void;
 }
 
@@ -33,12 +39,14 @@ export class NetworkGame {
   /** Jogo e tamanho da mesa aberta. */
   private tableKind = '';
   private listener: Listener | null = null;
+  private inviting: { close(): void } | null = null;
 
   constructor(
     private readonly root: HTMLElement,
     private readonly options: NetworkOptions,
   ) {
-    this.lobby = new Lobby((message) => this.send(message), () => this.exit(), options.hosting);
+    this.lobby = new Lobby((message) => this.send(message), () => this.exit(), options.hosting,
+      options.invite && (() => this.openInvite()), options.joinedByQr);
     document.body.append(this.banner, this.leaveDialog);
     root.replaceChildren(this.lobby.element);
     this.client = this.connect();
@@ -51,7 +59,13 @@ export class NetworkGame {
     });
   }
 
+  private openInvite(): void {
+    this.inviting?.close();
+    this.inviting = openQrInvite(this.options.invite!);
+  }
+
   private exit(): void {
+    this.inviting?.close();
     this.client.stop();
     this.letScreenSleep();
     this.closeTable();
@@ -165,6 +179,14 @@ export class NetworkGame {
           : 'Seu lugar fica guardado. Os outros esperam você voltar.',
       ),
       option('Continuar jogando', 'primary', () => this.leaveDialog.close()),
+      ...(this.options.invite
+        ? [
+            option('Ligar de novo quem caiu', 'secondary', () => {
+              this.leaveDialog.close();
+              this.openInvite();
+            }),
+          ]
+        : []),
       option(this.options.hosting ? 'Fechar a sala' : 'Sair e voltar depois', 'secondary', () => this.exit()),
       option('Encerrar a partida', 'secondary danger', () => {
         this.leaveDialog.close();
@@ -202,6 +224,8 @@ class Lobby {
     private readonly send: (message: ClientMessage) => void,
     onBack: () => void,
     private readonly hosting: boolean,
+    private readonly onInvite?: () => void,
+    private readonly joinedByQr = false,
   ) {
     this.start.onclick = () => this.trySend({ t: 'start' });
     this.name.onchange = () => saveName(this.name.value.trim());
@@ -303,6 +327,19 @@ class Lobby {
     if (this.inviteUrls === candidates.join() && this.invite.hasChildNodes()) return;
     this.inviteUrls = candidates.join();
 
+    const direct = this.onInvite
+      ? [h('button', { className: 'secondary', type: 'button', onclick: this.onInvite }, 'Ligar direto por QR code')]
+      : [];
+    if (candidates.length === 0 && this.onInvite) {
+      direct[0]!.className = 'primary';
+      this.invite.replaceChildren(
+        h('h2', {}, 'Chamar os outros'),
+        h('p', {}, 'Todos no mesmo Wi-Fi. Você e cada convidado leem um QR code na tela do outro.'),
+        ...direct,
+        h('p', {}, 'Você é o anfitrião: deixe o jogo aberto na tela. Se recarregar a página, todos precisam se ligar de novo.'),
+      );
+      return;
+    }
     if (candidates.length === 0) {
       this.invite.replaceChildren(
         h(
@@ -310,7 +347,9 @@ class Lobby {
           {},
           this.hosting
             ? 'Conecte este celular ao Wi-Fi, ou ligue o roteador dele, para chamar os outros.'
-            : 'Os celulares ainda não alcançam este PC. Inicie o jogo com "npm run host".',
+            : this.joinedByQr
+              ? 'Para chamar mais alguém, use o aparelho do anfitrião.'
+              : 'Os celulares ainda não alcançam este PC. Inicie o jogo com "npm run host".',
         ),
       );
       return;
@@ -340,6 +379,7 @@ class Lobby {
         );
       }
     }
+    this.invite.append(...direct);
     if (candidates.length > 1) {
       const next = h('button', { className: 'secondary', type: 'button' }, 'Não abriu? Tentar outro endereço');
       next.onclick = () => {

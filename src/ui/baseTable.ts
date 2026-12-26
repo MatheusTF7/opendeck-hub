@@ -11,6 +11,11 @@ export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
 /** Com mais atualizações que isto na fila, a mesa pula para o estado atual em vez de animar tudo. */
 const MAX_BACKLOG = 3;
 
+/** O índice ocupa 27% da largura da carta: com este passo, ele aparece inteiro. */
+const MIN_STEP = 0.29;
+/** Quanto de cada fileira da mão a de baixo deixa à vista, em alturas de carta. */
+const ROW = 0.5;
+
 /** O que toda visão de jogo de cartas precisa ter para a mesa comum funcionar. */
 export interface CardView extends SeatView {
   hand: Card[];
@@ -376,19 +381,49 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     );
   }
 
+  /** Em quantas fileiras a mão deste lugar cabe com todos os índices à vista. */
+  private rowsFor(count: number, width: number, cardWidth: number): number {
+    const perRow = Math.floor((width - cardWidth - 20) / (cardWidth * MIN_STEP)) + 1;
+    return Math.max(Math.ceil(count / perRow), 1);
+  }
+
+  protected handHeight(width: number, cardWidth: number): number {
+    const rows = this.rowsFor(this.view.hand.length, width, cardWidth);
+    return cardWidth * 1.4 * (1.2 + (rows - 1) * ROW);
+  }
+
+  /** A mão deste lugar em fileiras retas. */
+  protected rowsPose({ width, cardWidth, cardHeight, sides }: Geometry, count: number): HandPose {
+    const base = sides[0];
+    const rows = this.rowsFor(count, width, cardWidth);
+    const perRow = Math.ceil(count / rows);
+    return (index) => {
+      const row = Math.floor(index / perRow);
+      const inRow = Math.min(perRow, count - row * perRow);
+      const step = Math.min(cardWidth * 0.9, (width - cardWidth - 20) / Math.max(inRow - 1, 1));
+      return {
+        x: base.x + ((index % perRow) - (inRow - 1) / 2) * step,
+        y: base.y - (rows - 1 - row) * cardHeight * ROW,
+        rotation: 0,
+        scale: 1,
+      };
+    };
+  }
+
   protected measure(): Geometry {
     const { clientWidth: width, clientHeight: height } = this.board;
     const cardWidth = Math.round(Math.min(width * 0.19, height * 0.115, 96));
     const cardHeight = cardWidth * 1.4;
     this.scene.setCardWidth(cardWidth);
-    this.board.style.setProperty('--hand-h', `${cardHeight * 1.2 + 16}px`);
+    const handHeight = this.handHeight(width, cardWidth);
+    this.board.style.setProperty('--hand-h', `${handHeight + 16}px`);
 
     const top = 96;
     /** Em telas deitadas o aviso e o botão ficam em uma linha só (ver style.css). */
     const promptHeight = height <= 480 ? 50 : 90;
     const center: Point = {
       x: width / 2,
-      y: (top + height - cardHeight * 1.2 - promptHeight) / 2 + 10,
+      y: (top + height - handHeight - promptHeight) / 2 + 10,
     };
     const [right, across, left] = [this.plates[0]!, this.plates[1]!, this.plates[2]!];
     right.style.top = left.style.top = `${center.y - cardWidth - 32}px`;
@@ -412,21 +447,26 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     };
   }
 
-  /** A mão deste lugar em leque, embaixo; as outras, menores, em volta da mesa. */
-  protected handPose({ width, cardWidth, sides }: Geometry, seat: Seat, count: number): HandPose {
+  /** A mão deste lugar em leque, embaixo, ou em fileiras se for grande; as outras, menores, em volta da mesa. */
+  protected handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
+    const { width, cardWidth, sides } = geometry;
     const side = this.sideOf(seat);
     const base = sides[side];
     const own = side === 0;
+    if (own && this.rowsFor(count, width, cardWidth) > 1) return this.rowsPose(geometry, count);
     const vertical = side === 1 || side === 3;
     const step = own
       ? Math.min(cardWidth * 0.9, (width - cardWidth - 24) / Math.max(count - 1, 1))
-      : cardWidth * 0.16;
+      : // Mãos grandes não passam da largura de uma de 10, para não cobrir o que está ao lado.
+        cardWidth * Math.min(0.16, 1.44 / Math.max(count - 1, 1));
+    // O leque abre tanto quanto o de 10 cartas, por maior que seja a mão.
+    const bend = Math.min(1, 9 / Math.max(count - 1, 1));
     return (index) => {
       const offset = index - (count - 1) / 2;
       return {
         x: base.x + (vertical ? 0 : offset * step),
-        y: base.y + (vertical ? offset * step : 0) + (own ? offset * offset * 0.5 : 0),
-        rotation: vertical ? 90 : own ? offset * 1.2 : 0,
+        y: base.y + (vertical ? offset * step : 0) + (own ? (offset * bend) ** 2 * 0.5 : 0),
+        rotation: vertical ? 90 : own ? offset * bend * 1.2 : 0,
         scale: own ? 1 : 0.5,
       };
     };

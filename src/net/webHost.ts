@@ -1,7 +1,8 @@
 import { randomToken, type HostLink, type LinkHandlers } from './client';
 import { LocalRoom } from './localRoom';
 import type { Connection } from './room';
-import { GuestCall, signalUrl } from './rtc';
+import { QrHost } from './qrLink';
+import { GuestCall, HAS_SIGNAL, signalUrl } from './rtc';
 import { readSaved, writeSaved } from './storage';
 import {
   CODE_ALPHABET,
@@ -16,28 +17,40 @@ const STORAGE_KEY = 'web-room';
 const RETRY_MS = 3_000;
 const KEEPALIVE_MS = 20_000;
 const MAX_GUESTS = 12;
-const OFFLINE = 'Sem internet: ninguém novo consegue entrar.';
+const OFFLINE = 'Sem o serviço de salas: para entrar agora, use “Ligar direto por QR code”.';
 
+/** Sala sem código, só com convites por QR code; no endereço, ela sobrevive a recarregar. */
+export const HOST_HASH = '#sala';
 export const roomHash = (code: string) => `#sala=${code}`;
 const roomUrl = (code: string) => location.origin + location.pathname + roomHash(code);
 
 /** O código da sala deste navegador, se ele já abriu alguma. */
 export const ownCode = () => savedId()?.code;
 
-/** Sala hospedada por este navegador; os convidados chegam por ligação direta (WebRTC). */
+/**
+ * Sala hospedada por este navegador; os convidados chegam por ligação direta (WebRTC), pelo
+ * código da sala quando há o serviço de apresentação, ou por QR codes (`qrLink.ts`), sem ele.
+ */
 export class WebHost {
-  private readonly local = new LocalRoom(() => [roomUrl(this.id.code)]);
+  private readonly local = new LocalRoom(() => (HAS_SIGNAL ? [roomUrl(this.id.code)] : []));
+  private readonly qr = new QrHost(this.local.room);
   /** O código é reaproveitado, para o link antigo continuar valendo ao reabrir a sala. */
   private id = savedId() ?? newId();
   private readonly guests = new Map<string, GuestCall>();
   private signal: WebSocket | null = null;
   private heard = 0;
   private retry: ReturnType<typeof setTimeout> | undefined;
-  private readonly keepalive: ReturnType<typeof setInterval>;
+  private keepalive: ReturnType<typeof setInterval> | undefined;
   private handlers: LinkHandlers | null = null;
   private closed = false;
 
+  readonly invite = () => this.qr.invite();
+
   constructor() {
+    if (!HAS_SIGNAL) {
+      history.replaceState(null, '', HOST_HASH);
+      return;
+    }
     this.keepalive = setInterval(() => this.checkSignal(), KEEPALIVE_MS);
     document.addEventListener('visibilitychange', this.onReturn);
     window.addEventListener('online', this.onReturn);
@@ -67,6 +80,7 @@ export class WebHost {
     window.removeEventListener('online', this.onReturn);
     this.signal?.close();
     for (const guest of [...this.guests.values()]) guest.finish();
+    this.qr.close();
     this.local.close();
   }
 

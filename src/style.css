@@ -137,6 +137,14 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .qr svg { display: block; width: 100%; height: auto; }
 .url { overflow-wrap: anywhere; user-select: all; }
 
+.scan { max-height: calc(100dvh - 24px); padding: 16px; }
+.scan[open] { display: grid; justify-items: center; gap: 10px; }
+.scan h2, .scan p, .scan ol { margin: 0; justify-self: stretch; }
+.scan ol { padding-left: 20px; font-size: 0.875rem; color: var(--muted); }
+.scan p { min-height: 1.4em; color: var(--ink); }
+.scan video { width: min(240px, 70vw); aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: #000; }
+.scan button + button { margin-top: 0; }
+
 /* Mesa */
 .board { position: relative; isolation: isolate; height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: hidden; user-select: none; -webkit-user-select: none; }
 .board header {

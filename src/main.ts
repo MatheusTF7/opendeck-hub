@@ -3,27 +3,30 @@ import { AppHost, inApp } from './net/appHost';
 import { HostClient, playerToken } from './net/client';
 import { socketPipe, type OpenPipe } from './net/pipe';
 import { PLAY_PATH } from './net/protocol';
-import { guestPipe } from './net/rtc';
+import { invitedBy } from './net/qrLink';
+import { guestPipe, HAS_SIGNAL } from './net/rtc';
 import { CODE_PATTERN } from './net/signalProtocol';
-import { ownCode, roomHash, WebHost } from './net/webHost';
+import { HOST_HASH, ownCode, roomHash, WebHost } from './net/webHost';
 import { renderHome } from './ui/home';
 import { NetworkGame } from './ui/network';
+import { renderQrJoin } from './ui/qrJoin';
 import { localPort, type Session } from './ui/session';
 import { tableOf } from './ui/tables';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 /** Site publicado: as salas são hospedadas pelo navegador de um dos jogadores. */
-const isSite = import.meta.env.MODE === 'web';
+const isSite = import.meta.env.MODE === 'web' || import.meta.env.MODE === 'pages';
 /** Sala do aparelho que serve esta página (PC ou app). Fica no QR code e sobrevive a recarregar. */
 const NETWORK_HASH = '#rede';
+const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
 
 function showHome(): void {
-  history.replaceState(null, '', location.pathname + location.search);
+  clearHash();
   renderHome(root, {
     onLocal: showTable,
     onNetwork: inApp ? openAppRoom : isSite ? openWebRoom : joinLanRoom,
     canHost: inApp || isSite,
-    ...(isSite && { onCode: enterRoom }),
+    ...(isSite && HAS_SIGNAL && { onCode: enterRoom }),
   });
 }
 
@@ -54,9 +57,31 @@ function enterRoom(code: string): void {
   else joinRoom(roomHash(code), guestPipe(code));
 }
 
+/** O convite só vale uma vez: sai do endereço assim que é usado. */
+function joinByQr(offer: string): void {
+  renderQrJoin(root, {
+    offer,
+    onExit: showHome,
+    onJoin(guest) {
+      clearHash();
+      new NetworkGame(root, {
+        connect: (handlers) => new HostClient(guest.pipe, playerToken(), handlers),
+        hosting: false,
+        joinedByQr: true,
+        onExit() {
+          guest.close();
+          showHome();
+        },
+      });
+    },
+  });
+}
+
 function openWebRoom(): void {
+  let host: WebHost;
   new NetworkGame(root, {
-    connect: (handlers) => new WebHost().connect(handlers),
+    connect: (handlers) => (host = new WebHost()).connect(handlers),
+    invite: () => host.invite(),
     hosting: true,
     onExit: showHome,
   });
@@ -77,7 +102,10 @@ async function openAppRoom(): Promise<void> {
 // Só dispara quando a pessoa abre outro link nesta aba: as trocas do jogo usam replaceState.
 window.addEventListener('hashchange', () => location.reload());
 
+const offer = invitedBy(location.hash);
 const invited = location.hash.replace(roomHash(''), '').toUpperCase();
-if (isSite && CODE_PATTERN.test(invited)) enterRoom(invited);
+if (isSite && offer !== null) joinByQr(offer);
+else if (isSite && !HAS_SIGNAL && location.hash === HOST_HASH) openWebRoom();
+else if (isSite && HAS_SIGNAL && CODE_PATTERN.test(invited)) enterRoom(invited);
 else if (!isSite && !inApp && location.hash === NETWORK_HASH) joinLanRoom();
 else showHome();

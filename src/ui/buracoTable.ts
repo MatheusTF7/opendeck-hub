@@ -30,7 +30,6 @@ const mortoKey = (morto: number, index: number) => `morto-${morto}-${index}`;
 /** Com o sinal de menos de verdade, da largura de um algarismo. */
 const points = (value: number) => String(value).replace('-', '−');
 const OTHER_HAND = 0.32;
-const HAND_STEP = 0.29;
 
 export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction> {
   private picked: Card[] = [];
@@ -487,17 +486,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   // ---- Posições ----
 
-  private rowLength({ width, cardWidth }: Pick<Geometry, 'width' | 'cardWidth'>): number {
-    return Math.floor((width - cardWidth - 20) / (cardWidth * HAND_STEP)) + 1;
-  }
-
   protected override measure(): Geometry {
     const { clientWidth: width, clientHeight: height } = this.board;
     const cardWidth = Math.round(Math.min(width * 0.19, height * 0.115, 96));
     const cardHeight = cardWidth * 1.4;
     this.scene.setCardWidth(cardWidth);
-    const rows = Math.ceil(Math.max(this.view.hand.length, 1) / this.rowLength({ width, cardWidth }));
-    const handHeight = cardHeight * (1.2 + (rows - 1) * 0.42) + 12;
+    const handHeight = this.handHeight(width, cardWidth) + 12;
     this.board.style.setProperty('--hand-h', `${handHeight}px`);
     const bottom = height - handHeight - (height <= 480 ? 54 : 92);
     const { players, piles } = (this.areas = zones(width, bottom, cardWidth));
@@ -528,7 +522,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   /** A mão deste lugar em uma ou mais fileiras; as outras, pequenas, no alto. */
   protected override handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
-    const { width, cardWidth, cardHeight, sides } = geometry;
+    const { width, cardWidth, sides } = geometry;
     const base = sides[this.sideOf(seat)];
     if (seat !== this.view.seat) {
       const step = Math.min(cardWidth * 0.08, (width * 0.2) / Math.max(count, 1));
@@ -539,19 +533,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         scale: OTHER_HAND,
       });
     }
-    const rows = Math.max(Math.ceil(count / this.rowLength(geometry)), 1);
-    const perRow = Math.ceil(count / rows);
-    return (index) => {
-      const row = Math.floor(index / perRow);
-      const inRow = Math.min(perRow, count - row * perRow);
-      const step = Math.min(cardWidth * 0.9, (width - cardWidth - 20) / Math.max(inRow - 1, 1));
-      return {
-        x: base.x + ((index % perRow) - (inRow - 1) / 2) * step,
-        y: base.y - (rows - 1 - row) * cardHeight * 0.42,
-        rotation: 0,
-        scale: 1,
-      };
-    };
+    return this.rowsPose(geometry, count);
   }
 
   protected place(geometry: Geometry): Placement[] {

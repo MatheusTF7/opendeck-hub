@@ -1,6 +1,6 @@
 # OpenDeck Hub
 
-Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (4 jogadores, em duplas), **batidinha** (pife ou cacheta, de 2 a 4 jogadores) e **buraco** (2 jogadores, ou 4 em duplas).
+Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (2 jogadores, ou 4 em duplas), **batidinha** (pife ou cacheta, de 2 a 4 jogadores) e **buraco** (2 jogadores, ou 4 em duplas).
 
 ```
 npm install
@@ -19,7 +19,7 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 - `src/core`: cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
 - `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela), e `tables.ts` liga cada jogo à sua mesa.
-- `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`); `WebHost` hospeda a sala na página do anfitrião.
+- `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`, ou `qrLink.ts` quando a apresentação é por QR code, no formato de `qrSignal.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
 - `android`: app que hospeda a sala. A `Room` roda na página do app (`src/net/appHost.ts`); o plugin nativo `LanHost` só cuida da rede, com um servidor HTTP e WebSocket próprio (`LocalServer.java`).
@@ -49,6 +49,17 @@ Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
 - O link da sala é sempre o mesmo naquele navegador. Aberto pelo anfitrião, ele reabre a sala.
 - Redes que isolam os aparelhos (visitantes, empresas) podem impedir a conexão. Não há servidor de retransmissão (TURN).
 
+### Ligar direto por QR code
+
+Dispensa o serviço de apresentação. O anfitrião toca em **Ligar direto por QR code** e, para cada convidado:
+
+1. O convidado aponta a câmera do celular para o QR code do anfitrião e abre o link.
+2. O celular dele mostra outro QR code, que o anfitrião lê na mesma tela.
+
+- Todos precisam estar na mesma rede. A internet só é usada para abrir o site.
+- O anfitrião precisa de câmera, e o site, de HTTPS (ou `localhost`).
+- Quedas curtas voltam sozinhas. Se alguém recarregar a página ou a ligação se perder, repita a leitura (na mesa, pelo botão de sair, em **Ligar de novo quem caiu**); o lugar é o mesmo. Se o anfitrião recarregar, todos se ligam de novo.
+
 Para testar no PC: `npm run web` e abra `http://localhost:5190`. Com várias abas, dê um perfil a cada uma: `http://localhost:5190/?perfil=2#sala=CÓDIGO`. Para chamar celulares, abra a sala pelo IP do PC (`http://<ip>:5190`), senão o QR code aponta para `localhost`.
 
 ### Publicar
@@ -58,6 +69,12 @@ O site fica no GitHub Pages e o serviço de apresentação na Cloudflare, porque
 1. Serviço: crie uma conta na Cloudflare, rode `npx wrangler login` e `npm run deploy`. Anote o endereço `https://….workers.dev`. Repita o `deploy` só quando `signal/` mudar.
 2. No GitHub, em **Settings > Secrets and variables > Actions > Variables**, crie `SIGNAL_URL` com esse endereço.
 3. Em **Settings > Pages > Source**, escolha **GitHub Actions**. Cada push na `main` publica o site (`.github/workflows/pages.yml`).
+
+#### Sem serviço nenhum, pela branch `gh-pages`
+
+`npm run deploy:pages` publica pelo PC, sem Cloudflare: as salas funcionam só com a ligação por QR code. Depois do primeiro envio, em **Settings > Pages > Source**, escolha **Deploy from a branch**, `gh-pages` e `/ (root)`, e não crie a variável `SIGNAL_URL`.
+
+Para ter também os códigos de sala, informe o serviço antes (PowerShell): `$env:VITE_SIGNAL_URL = "https://….workers.dev"`.
 
 Se o endereço do site mudar, atualize `ALLOWED_ORIGINS` em `wrangler.jsonc`.
 
@@ -89,7 +106,8 @@ O app é só para quem hospeda; os outros entram pelo navegador, com o QR code.
 - Ordem: 3, 2, A, K, J, Q, 7, 6, 5, 4 (o valete vence a dama). Sem trunfo.
 - Sentido anti-horário. É obrigatório seguir o naipe puxado, se tiver.
 - Ás vale 1 ponto; 3, 2, K, J e Q valem 1/3; a última vaza vale 1. Terços que sobram não contam: são 11 pontos por mão.
-- Vence quem chegar primeiro a 21 no fim de uma mão. Se as duas duplas chegarem, vence a maior; empate leva a outra mão.
+- Todas as 40 cartas são distribuídas, de 5 em 5: 10 para cada um em mesa de 4, 20 em mesa de 2. Não há compra.
+- Vence quem chegar primeiro a 21 no fim de uma mão. Se os dois lados chegarem, vence a maior; empate leva a outra mão.
 
 Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tressete/rules.ts`).
 

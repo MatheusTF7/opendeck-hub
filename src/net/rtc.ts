@@ -14,6 +14,9 @@ const WAITING = 'Esperando o anfitrião abrir a sala…';
 /** Endereço do serviço quando ele não está junto do site, como no GitHub Pages. */
 const SIGNAL_ORIGIN = import.meta.env.VITE_SIGNAL_URL?.replace(/^http/, 'ws').replace(/\/+$/, '');
 
+/** O modo `pages` publica só arquivos: sem um endereço à parte, não há serviço. */
+export const HAS_SIGNAL = import.meta.env.MODE === 'web' || !!SIGNAL_ORIGIN;
+
 export const signalUrl = (code: string) =>
   SIGNAL_ORIGIN ? SIGNAL_ORIGIN + SIGNAL_PATH + code : webSocketUrl(SIGNAL_PATH + code);
 

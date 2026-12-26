@@ -10,13 +10,12 @@ import {
   type Seat,
 } from '../../core/table';
 
-const SEATS = 4;
-
-/** Duplas: lugares 0 e 2 contra 1 e 3. */
+/** Em mesa de 4, duplas: lugares 0 e 2 contra 1 e 3. Em mesa de 2, cada um por si. */
 export type Team = 0 | 1;
 export const teamOf = (seat: Seat) => (seat % 2) as Team;
 
 export interface TresseteConfig {
+  seats: number;
   direction: Direction;
   /** Pontos para vencer a partida. */
   target: number;
@@ -26,12 +25,19 @@ export interface TresseteConfig {
   dealPackets: number[];
 }
 
-export const defaultConfig: TresseteConfig = {
+export const defaultConfig: Omit<TresseteConfig, 'seats' | 'dealPackets'> = {
   direction: 'ccw',
   target: 21,
   ranks: ['3', '2', 'A', 'K', 'J', 'Q', '7', '6', '5', '4'],
-  dealPackets: [5, 5],
 };
+
+const PACKET = 5;
+
+/** Todas as cartas são distribuídas, de 5 em 5: 10 para cada um em mesa de 4, 20 em mesa de 2. */
+export function configFor(seats: number): TresseteConfig {
+  const rounds = buildDeck(defaultConfig.ranks).length / (seats * PACKET);
+  return { ...defaultConfig, seats, dealPackets: Array<number>(rounds).fill(PACKET) };
+}
 
 /** Pontuação em terços de ponto, para nunca usar frações. */
 export function thirdsOf(card: Card): number {
@@ -103,15 +109,16 @@ export interface TresseteView {
 }
 
 function startHand(state: TresseteState): void {
+  const seats = state.hands.length;
   state.phase = 'cut';
   state.deck = shuffle(buildDeck(state.config.ranks), state.rng);
-  state.hands = Array.from({ length: SEATS }, () => []);
+  state.hands = Array.from({ length: seats }, () => []);
   state.trick = [];
   state.thirds = [0, 0];
   state.tricksWon = [0, 0];
   // Quem joga antes do carteador corta; quem joga depois dele sai.
   const opposite = state.config.direction === 'ccw' ? 'cw' : 'ccw';
-  state.turn = neighbor(state.dealer, SEATS, opposite);
+  state.turn = neighbor(state.dealer, seats, opposite);
 }
 
 function applyCut(state: TresseteState, seat: Seat, position: unknown): TresseteEvent[] {
@@ -127,16 +134,17 @@ function applyCut(state: TresseteState, seat: Seat, position: unknown): Tressete
   }
 
   const { direction, dealPackets } = state.config;
+  const seats = state.hands.length;
   const events: TresseteEvent[] = [{ type: 'deckCut', seat, position }];
   const deck = cut(state.deck, position);
-  const first = neighbor(state.dealer, SEATS, direction);
+  const first = neighbor(state.dealer, seats, direction);
   for (const count of dealPackets) {
     let target = first;
-    for (let i = 0; i < SEATS; i++) {
+    for (let i = 0; i < seats; i++) {
       const cards = deck.splice(0, count);
       state.hands[target]!.push(...cards);
       events.push({ type: 'cardsDealt', seat: target, count, cards });
-      target = neighbor(target, SEATS, direction);
+      target = neighbor(target, seats, direction);
     }
   }
   state.deck = deck;
@@ -159,8 +167,8 @@ function applyPlay(state: TresseteState, seat: Seat, card: unknown): TresseteEve
   hand.splice(index, 1);
   state.trick.push({ seat, card: played });
   const events: TresseteEvent[] = [{ type: 'cardPlayed', seat, card: played }];
-  if (state.trick.length < SEATS) {
-    state.turn = neighbor(seat, SEATS, state.config.direction);
+  if (state.trick.length < state.hands.length) {
+    state.turn = neighbor(seat, state.hands.length, state.config.direction);
     return events;
   }
 
@@ -201,7 +209,7 @@ function endHand(state: TresseteState, lastTrickTeam: Team): TresseteEvent[] {
 
 function applyNextHand(state: TresseteState): TresseteEvent[] {
   if (state.phase !== 'handOver') throw new RuleError('A mão ainda não terminou');
-  state.dealer = neighbor(state.dealer, SEATS, state.config.direction);
+  state.dealer = neighbor(state.dealer, state.hands.length, state.config.direction);
   state.handNumber += 1;
   startHand(state);
   return [{ type: 'deckShuffled', dealer: state.dealer }];
@@ -210,10 +218,10 @@ function applyNextHand(state: TresseteState): TresseteEvent[] {
 export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, TresseteView> = {
   id: 'tressete',
   name: 'Tressete',
-  seatOptions: [SEATS],
+  seatOptions: [2, 4],
   partners: true,
   settings: [{ id: 'target', label: 'Pontos para vencer', default: defaultConfig.target, min: 1, max: 99 }],
-  configure: (_seats, { target }) => ({ ...defaultConfig, target: target! }),
+  configure: (seats, { target }) => ({ ...configFor(seats), target: target! }),
 
   setup(config, rng) {
     const state: TresseteState = {
@@ -224,7 +232,7 @@ export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, 
       dealer: 0,
       turn: 0,
       deck: [],
-      hands: [],
+      hands: Array.from({ length: config.seats }, () => []),
       trick: [],
       thirds: [0, 0],
       tricksWon: [0, 0],
@@ -236,7 +244,7 @@ export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, 
     return state;
   },
 
-  seatCount: () => SEATS,
+  seatCount: (state) => state.hands.length,
   isOver: (state) => state.phase === 'gameOver',
 
   apply(draft, seat, action) {

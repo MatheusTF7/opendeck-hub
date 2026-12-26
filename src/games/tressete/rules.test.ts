@@ -2,15 +2,16 @@ import { describe, expect, test } from 'vitest';
 import type { Card } from '../../core/cards';
 import { Match, RuleError } from '../../core/match';
 import { nextInt, seedFrom } from '../../core/rng';
-import { defaultConfig, tressete, type TresseteEvent, type TresseteState } from './rules';
+import { configFor, tressete, type TresseteEvent, type TresseteState } from './rules';
 
-const newMatch = (seed = 1, config = {}) =>
-  Match.create(tressete, { ...defaultConfig, ...config }, seedFrom(seed));
+const base = configFor(4);
+
+const newMatch = (seed = 1, seats = 4) => Match.create(tressete, configFor(seats), seedFrom(seed));
 
 /** Estado em jogo com mãos escolhidas pelo teste. */
 function playing(hands: Card[][], overrides: Partial<TresseteState> = {}): TresseteState {
   return {
-    ...tressete.setup(defaultConfig, seedFrom(1)),
+    ...tressete.setup(base, seedFrom(1)),
     phase: 'play',
     turn: 0,
     deck: [],
@@ -70,7 +71,7 @@ describe('jogadas', () => {
     playAll(ccw, ['7S', '3S', '4D']);
     expect(ccw.turn).toBe(2);
 
-    const cw = playing(structuredClone(hands), { config: { ...defaultConfig, direction: 'cw' } });
+    const cw = playing(structuredClone(hands), { config: { ...base, direction: 'cw' } });
     playAll(cw, ['4S']);
     expect(cw.turn).toBe(3);
   });
@@ -139,9 +140,24 @@ describe('pontuação', () => {
   });
 });
 
-test('200 partidas aleatórias terminam, com 11 pontos em cada mão', () => {
-  for (let seed = 0; seed < 200; seed++) {
-    let match = newMatch(seed);
+describe('mesa de 2', () => {
+  test('dá as 40 cartas, 20 para cada um; o outro corta e sai', () => {
+    const match = newMatch(1, 2);
+    expect(match.viewFor(0)).toMatchObject({ dealer: 0, turn: 1, phase: 'cut' });
+    match.dispatch(1, { type: 'cut', position: 10 });
+    expect(match.viewFor(0)).toMatchObject({ turn: 1, handCounts: [20, 20], deckCount: 0 });
+  });
+
+  test('a vaza tem 2 cartas, e quem ganha sai', () => {
+    const state = playing([['4S', '5H'], ['3S', '6H']]);
+    playAll(state, ['4S', '3S']);
+    expect(state).toMatchObject({ turn: 1, trick: [], tricksWon: [0, 1], hands: [['5H'], ['6H']] });
+  });
+});
+
+test.each([[4, 200], [2, 200]])('mesa de %i: %i partidas aleatórias terminam, com 11 pontos em cada mão', (seats, matches) => {
+  for (let seed = 0; seed < matches; seed++) {
+    let match = newMatch(seed, seats);
     const rng = seedFrom(seed + 1000);
     for (let steps = 0; ; steps++) {
       expect(steps).toBeLessThan(2000);

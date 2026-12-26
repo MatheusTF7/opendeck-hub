@@ -14,7 +14,6 @@ import { h } from './dom';
 import { SUIT_NAME, SUIT_SYMBOL, type Placement, type Point } from './scene';
 import type { TablePort } from './table';
 
-const SEATS = 4;
 const wonKey = (team: Team, index: number) => `won-${team}-${index}`;
 const THIRDS = ['', ' e ⅓', ' e ⅔'];
 
@@ -44,6 +43,10 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
 
   protected async intro(): Promise<void> {
     if (this.view.phase === 'cut') await this.shuffle();
+  }
+
+  private get seats(): number {
+    return this.view.handCounts.length;
   }
 
   protected reset(): void {
@@ -81,7 +84,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
 
   /** As vazas da mão anterior voltam para o monte. */
   protected deckOrigins(): string[] {
-    const first = this.won[0] * SEATS;
+    const first = this.won[0] * this.seats;
     return Array.from({ length: this.deckSize }, (_, i) =>
       i < first ? wonKey(0, i) : wonKey(1, i - first),
     );
@@ -137,7 +140,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
   // ---- Textos e controles ----
 
   private teamName(team: Team): string {
-    return `${this.name(team)} e ${this.name(team + 2)}`;
+    return this.seats === 2 ? this.name(team) : `${this.name(team)} e ${this.name(team + 2)}`;
   }
 
   protected drawScore(): void {
@@ -211,11 +214,11 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
       );
     const over = winner !== null;
     this.dialog.replaceChildren(
-      h('h2', {}, over ? `${this.teamName(winner)} venceram!` : 'Fim da mão'),
+      h('h2', {}, over ? `${this.teamName(winner)} ${this.seats === 2 ? 'venceu' : 'venceram'}!` : 'Fim da mão'),
       h(
         'table',
         {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Dupla'), h('th', {}, 'Nesta mão'), h('th', {}, 'Total'))),
+        h('thead', {}, h('tr', {}, h('th', {}, this.seats === 2 ? 'Jogador' : 'Dupla'), h('th', {}, 'Nesta mão'), h('th', {}, 'Total'))),
         h('tbody', {}, row(0), row(1)),
       ),
       h('p', {}, `Última vaza (1 ponto): ${this.teamName(lastHand.lastTrickTeam)}. Terços que sobram não contam.`),
@@ -261,23 +264,27 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     return placements;
   }
 
-  /** Vazas ganhas: a dupla de quem joga junta ao lado do parceiro; a outra, abaixo do lugar à direita. */
+  /**
+   * Vazas ganhas, em dois montes: ao lado de quem está em frente e abaixo do lugar à direita.
+   * O de quem joga fica junto do parceiro, que em mesa de 2 não existe: aí é o da direita.
+   */
   private wonPlacements({ sides, cardWidth, cardHeight }: Geometry): Placement[] {
     const piles: Point[] = [
       { x: sides[2].x - cardWidth * 1.5, y: sides[2].y + cardHeight * 0.05 },
       { x: sides[1].x - cardWidth * 0.14, y: sides[1].y + cardWidth * 1.45 },
     ];
     return ([0, 1] as const).flatMap((team) => {
-      const pile = piles[teamOf(this.view.seat) === team ? 0 : 1]!;
-      const count = this.won[team] * SEATS;
+      const across = (teamOf(this.view.seat) === team) === (this.seats === 4);
+      const pile = piles[across ? 0 : 1]!;
+      const count = this.won[team] * this.seats;
       return Array.from({ length: count }, (_, i): Placement => ({
         key: wonKey(team, i),
-        // Só as quatro últimas vieram da mesa agora; as chaves antigas não existem mais.
-        from: this.swept[i - (count - SEATS)],
+        // Só as da última vaza vieram da mesa agora; as chaves antigas não existem mais.
+        from: this.swept[i - (count - this.seats)],
         card: null,
         x: pile.x,
         y: pile.y - i * 0.3,
-        rotation: Math.floor(i / SEATS) % 2 ? 9 : -5,
+        rotation: Math.floor(i / this.seats) % 2 ? 9 : -5,
         scale: 0.5,
       }));
     });
