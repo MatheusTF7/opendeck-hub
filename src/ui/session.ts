@@ -1,8 +1,9 @@
 import { checkSettings, Match, type AnyMatch } from '../core/match';
+import { seatPlayers } from '../core/draw';
 import { randomSeed } from '../core/rng';
 import { findGame, restoreMatch } from '../games';
 import { readSaved, writeSaved } from '../net/storage';
-import type { GameChoice } from './gamePicker';
+import type { GameChoice } from './choices';
 import type { AnyPort } from './table';
 
 /** Partida local: todos jogam no mesmo aparelho. */
@@ -22,7 +23,7 @@ export function newSession(
 ): Session {
   const game = findGame(id)!;
   const config = game.configure(seats, checkSettings(game, settings));
-  return { names, hideHands, match: Match.create(game, config, randomSeed()) };
+  return { names: seatPlayers(names, settings), hideHands, match: Match.create(game, config, randomSeed()) };
 }
 
 function saveSession({ names, hideHands, match }: Session): void {

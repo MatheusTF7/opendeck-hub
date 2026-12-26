@@ -10,7 +10,8 @@ import { PLAY_PATH } from './net/protocol';
 import { guestPipe, HAS_SIGNAL } from './net/rtc';
 import { ownCode, WebHost } from './net/webHost';
 import { gamePage, localPage, rulesPage } from './ui/gamePages';
-import type { GameChoice } from './ui/gamePicker';
+import type { GameChoice } from './ui/choices';
+import { showDraw } from './ui/drawNotice';
 import { homePage } from './ui/home';
 import { joinPage } from './ui/joinPage';
 import { Navigation, setHash, type Page, type Screen } from './ui/navigation';
@@ -73,13 +74,14 @@ function home(): Page {
 
 // ---- Em um aparelho só ----
 
-async function startLocal(session: Session): Promise<void> {
+async function startLocal(session: Session, choice: GameChoice): Promise<void> {
   const old = loadSession();
   if (old && !(await confirmReplace(old.match.gameId))) return;
-  showTable(session);
+  showTable(session, choice);
 }
 
-function showTable(session: Session): void {
+/** `choice` só vem em uma partida nova, para contar o que foi sorteado. */
+function showTable(session: Session, choice?: GameChoice): void {
   navigation.play(() => {
     table.close();
     return false;
@@ -91,6 +93,7 @@ function showTable(session: Session): void {
       goHome();
     }),
   );
+  if (choice) showDraw(root, choice, session.names, session.match.viewFor(0));
 }
 
 const confirmReplace = (gameId: string) =>

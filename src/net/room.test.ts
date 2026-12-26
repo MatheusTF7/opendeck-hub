@@ -207,6 +207,24 @@ describe('partida', () => {
   });
 });
 
+test('com o sorteio, todos continuam na mesa e cada um recebe a mão do novo lugar', () => {
+  const settings = { ...phones[0]!.info.settings, seating: 1 };
+  phones[0]!.say({ t: 'setup', game: 'tressete', seats: 4, settings });
+  const orders = new Set<string>();
+  for (let i = 0; i < 30; i++) {
+    start();
+    const names = phones[0]!.info.seats.map((player) => player!.name);
+    orders.add(names.join());
+    expect([...names].sort()).toEqual(['J0', 'J1', 'J2', 'J3']);
+    phones.forEach((phone, n) => {
+      expect(names[phone.info.you!]).toBe(`J${n}`);
+      expect(phone.view.seat).toBe(phone.info.you);
+    });
+    phones[0]!.say({ t: 'end' });
+  }
+  expect(orders.size).toBeGreaterThan(1);
+});
+
 test('uma sala nova não herda a partida nem os lugares, só a preferência da animação', () => {
   const host = new Phone(room, token(0), true);
   host.say({ t: 'alwaysSkipDeal', on: true });

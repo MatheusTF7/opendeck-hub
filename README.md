@@ -16,9 +16,9 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 
 ## Organização
 
-- `src/core`: modos de dar as cartas (`deal.ts`), cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
+- `src/core`: modos de dar as cartas (`deal.ts`), sorteios de lugares e de quem começa (`draw.ts`), cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
-- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela, e `handLayout.ts` a mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) e `network.ts` (a sala).
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela, e `handLayout.ts` a mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) `lobby.ts` (a sala, com os lugares em volta da mesa) e `network.ts` (a conexão, entre a sala e a mesa).
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`, ou `qrLink.ts` quando a apresentação é por QR code, no formato de `qrSignal.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
@@ -31,7 +31,7 @@ Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), ent
 
 ## Incluir um jogo
 
-1. Escreva as regras em `src/games/<jogo>/rules.ts`, como um `GameModule`. `seatOptions` diz quantos podem jogar; `partners`, se há duplas; e `settings`, o que se escolhe antes de começar (pontos, vidas, cartas na mão).
+1. Escreva as regras em `src/games/<jogo>/rules.ts`, como um `GameModule`. `seatOptions` diz quantos podem jogar; `partners`, se há duplas; e `settings`, o que se escolhe antes de começar (pontos, vidas, cartas na mão). Inclua nele `drawSettings` e use `firstDealer` no `setup`, para o jogo ter os sorteios.
 2. Inclua o módulo na lista de `src/games/index.ts`.
 3. Crie a mesa, estendendo `BaseTable`, e registre em `src/ui/tables.ts`.
 4. Dê a ele uma capa (cor, cartas e uma frase) em `src/ui/covers.ts`.
@@ -42,7 +42,14 @@ A sala, a página do jogo, a reconexão e a partida salva funcionam sem mudança
 
 Em cada jogo, a regra **Dar as cartas** diz quantas vão por vez: todas juntas, de 1 em 1, de 3 em 3 ou de 5 em 5. O padrão é 5 no tressete, 3 na batidinha e 1 no buraco.
 
-O anfitrião pode tocar em **Pular animação** enquanto as cartas são dadas, ou ligar **Sempre pular a animação de dar as cartas** na sala ou no menu da mesa. As duas coisas valem para todos. Com `npm run host`, o anfitrião é quem joga no próprio PC.
+O anfitrião pode tocar em **Pular animação** enquanto as cartas são dadas, ou ligar **Sempre pular a animação de dar as cartas** nas regras da sala ou no menu da mesa. As duas coisas valem para todos. Com `npm run host`, o anfitrião é quem joga no próprio PC.
+
+## Sorteios
+
+Nas regras de cada jogo, em **Sorteios**. Os dois vêm desligados e valem tanto na sala quanto em um aparelho só. O resultado aparece na mesa quando a partida começa.
+
+- **Sortear lugares e duplas** (na batidinha, só lugares): refeito a cada partida. Com dois jogadores, a opção não aparece.
+- **Sortear quem começa**: vale para a primeira rodada; nas seguintes, a vez de dar as cartas passa adiante, como antes. Sem o sorteio, começa o lugar 2.
 
 ## Jogar pelo site
 
@@ -56,9 +63,9 @@ Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
 - O link da sala é sempre o mesmo naquele navegador. Aberto pelo anfitrião, ele reabre a sala.
 - Redes que isolam os aparelhos (visitantes, empresas) podem impedir a conexão. Não há servidor de retransmissão (TURN).
 
-### Ligar direto por QR code
+### Ligar por QR code, sem o serviço
 
-Dispensa o serviço de apresentação. O anfitrião toca em **Ligar direto por QR code** e, para cada convidado:
+Dispensa o serviço de apresentação. O anfitrião toca em **Sem internet** (ou em **Chamar por QR code**, quando o site não tem o serviço) e, para cada convidado:
 
 1. O convidado toca em **Entrar em uma sala** e lê o QR code do anfitrião. Também dá para ler com a câmera do celular e abrir o link.
 2. O celular dele mostra outro QR code, que o anfitrião lê na mesma tela.

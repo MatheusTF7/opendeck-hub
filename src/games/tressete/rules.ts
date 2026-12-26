@@ -1,5 +1,6 @@
 import { buildDeck, rankOf, sortCards, type Card, type Rank } from '../../core/cards';
 import { packetSetting, packetsOf } from '../../core/deal';
+import { drawSettings, drawsStarter, firstDealer } from '../../core/draw';
 import { RuleError, type GameModule } from '../../core/match';
 import { cut, shuffle, type RngState } from '../../core/rng';
 import {
@@ -24,12 +25,15 @@ export interface TresseteConfig {
   ranks: Rank[];
   /** Quantas cartas cada um recebe por rodada de distribuição. */
   dealPackets: number[];
+  /** Sorteia quem começa a primeira rodada; sem isso, começa o lugar 2. */
+  drawStarter: boolean;
 }
 
 export const defaultConfig: Omit<TresseteConfig, 'seats' | 'dealPackets'> = {
   direction: 'ccw',
   target: 21,
   ranks: ['3', '2', 'A', 'K', 'J', 'Q', '7', '6', '5', '4'],
+  drawStarter: false,
 };
 
 const PACKET = 5;
@@ -224,8 +228,13 @@ export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, 
   settings: [
     { id: 'target', label: 'Pontos para vencer', default: defaultConfig.target, min: 1, max: 99 },
     packetSetting(PACKET),
+    ...drawSettings(true),
   ],
-  configure: (seats, { target, packet }) => ({ ...configFor(seats, packet), target: target! }),
+  configure: (seats, { target, packet, ...rest }) => ({
+    ...configFor(seats, packet),
+    target: target!,
+    drawStarter: drawsStarter(rest),
+  }),
 
   setup(config, rng) {
     const state: TresseteState = {
@@ -233,7 +242,7 @@ export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, 
       rng,
       phase: 'cut',
       handNumber: 1,
-      dealer: 0,
+      dealer: firstDealer(rng, config.seats, config.drawStarter),
       turn: 0,
       deck: [],
       hands: Array.from({ length: config.seats }, () => []),

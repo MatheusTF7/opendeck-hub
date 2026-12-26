@@ -1,7 +1,22 @@
-import { checkSettings, defaultSettings } from '../core/match';
+import { checkSettings, defaultSettings, type AnyGame, type Settings } from '../core/match';
 import { findGame } from '../games';
 import { readSaved, writeSaved } from '../net/storage';
-import type { GameChoice } from './gamePicker';
+
+/** O que se combina antes de jogar. */
+export interface GameChoice {
+  game: string;
+  seats: number;
+  settings: Settings;
+}
+
+/** Com quatro em um jogo de parceiros, os lugares 1 e 3 jogam contra 2 e 4. */
+export const inPairs = ({ partners }: AnyGame, seats: number) => partners && seats === 4;
+
+export function describePlayers({ seatOptions, partners }: AnyGame): string {
+  const [min, max] = [seatOptions[0]!, seatOptions.at(-1)!];
+  if (partners && min === 2) return '2 jogadores, ou 4 em duplas';
+  return `${min === max ? min : `${min} a ${max}`} jogadores${partners ? ', em duplas' : ''}`;
+}
 
 const keyOf = (gameId: string) => `choice:${gameId}`;
 

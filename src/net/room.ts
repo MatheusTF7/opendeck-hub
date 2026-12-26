@@ -7,6 +7,7 @@ import {
   type AnyMatch,
   type Settings,
 } from '../core/match';
+import { seatPlayers } from '../core/draw';
 import { randomSeed } from '../core/rng';
 import type { Seat } from '../core/table';
 import { findGame, games, restoreMatch } from '../games';
@@ -230,6 +231,7 @@ export class Room {
     this.seatOf(token);
     if (this.match) throw new RuleError('A partida já começou');
     if (this.seats.includes(null)) throw new RuleError('Faltam jogadores');
+    this.seats = seatPlayers(this.seats, this.settings);
     const config = this.game.configure(this.seats.length, this.settings);
     this.host(Match.create(this.game, config, randomSeed()));
     this.changed();

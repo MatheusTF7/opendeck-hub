@@ -18,7 +18,7 @@ const STORAGE_KEY = 'web-room';
 const RETRY_MS = 3_000;
 const KEEPALIVE_MS = 20_000;
 const MAX_GUESTS = 12;
-const OFFLINE = 'Sem o serviço de salas: para entrar agora, use “Ligar direto por QR code”.';
+const OFFLINE = 'Sem o serviço de salas: para entrar agora, use o botão “Sem internet”.';
 
 const roomUrl = (code: string) => location.origin + location.pathname + roomHash(code);
 

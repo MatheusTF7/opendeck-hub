@@ -2,7 +2,13 @@ import type { RngState } from './rng';
 import type { Seat } from './table';
 
 /** Uma regra que a mesa combina antes de começar: uma lista de opções ou um número em uma faixa. */
-export type GameSetting = { id: string; label: string; default: number } & (
+export type GameSetting = {
+  id: string;
+  label: string;
+  default: number;
+  /** Com menos gente que isto, a regra não faz diferença e não aparece. */
+  minSeats?: number;
+} & (
   | {
       choices: readonly { value: number; label: string }[];
       /** Para regras de sim (1) ou não (0): o nome e a explicação ao lado de uma chave. */
@@ -56,6 +62,10 @@ export class RuleError extends Error {}
 export function defaultSettings(game: AnyGame): Settings {
   return Object.fromEntries(game.settings.map((setting) => [setting.id, setting.default]));
 }
+
+/** As regras que fazem diferença com este número de jogadores. */
+export const settingsAt = (game: AnyGame, seats: number) =>
+  game.settings.filter(({ minSeats = 0 }) => seats >= minSeats);
 
 /** `raw` pode vir de outro aparelho. Lança RuleError se faltar ou sobrar algum valor. */
 export function checkSettings(game: AnyGame, raw: unknown): Settings {

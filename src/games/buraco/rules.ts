@@ -1,6 +1,7 @@
 import { buildDeck, isJoker, RANKS, rankOf, sortCards, suitOf, type Card } from '../../core/cards';
 import { layMeld, type LaidMeld, type MeldRules } from '../../core/laidMelds';
 import { packetSetting } from '../../core/deal';
+import { drawSettings, drawsStarter, firstDealer } from '../../core/draw';
 import { RuleError, type GameModule } from '../../core/match';
 import { shuffle, type RngState } from '../../core/rng';
 import { neighbor, type Direction, type Seat } from '../../core/table';
@@ -38,6 +39,8 @@ export interface BuracoConfig {
   closedPile: boolean;
   /** Quantas cartas o carteador dá por vez (ver `core/deal.ts`). Só muda a animação. */
   packet: number;
+  /** Sorteia quem começa a primeira rodada; sem isso, começa o lugar 2. */
+  drawStarter: boolean;
   canastaSize: number;
   bonus: {
     clean: number;
@@ -67,6 +70,7 @@ export const defaultConfig: Omit<BuracoConfig, 'seats'> = {
   jokers: false,
   closedPile: false,
   packet: 1,
+  drawStarter: false,
   canastaSize: 7,
   bonus: {
     clean: 200,
@@ -602,8 +606,9 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
     yesNo('closedPile', 'Pegar o lixo', 'Lixo fechado', 'Lixo aberto', defaultConfig.closedPile,
       'Lixo fechado', 'Só se pega usando a carta de cima'),
     packetSetting(defaultConfig.packet),
+    ...drawSettings(true),
   ],
-  configure: (seats, { target, handSize, mortoCount, goOut, buried, falls, sets, manyWilds, jokers, closedPile, packet }) => ({
+  configure: (seats, { target, handSize, mortoCount, goOut, buried, falls, sets, manyWilds, jokers, closedPile, packet, ...rest }) => ({
     ...defaultConfig,
     seats,
     target: target!,
@@ -617,6 +622,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
     jokers: jokers === 1,
     closedPile: closedPile === 1,
     packet: packet!,
+    drawStarter: drawsStarter(rest),
   }),
 
   setup(config, rng) {
@@ -625,7 +631,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       rng,
       phase: 'draw',
       round: 1,
-      dealer: 0,
+      dealer: firstDealer(rng, config.seats, config.drawStarter),
       turn: 0,
       stock: [],
       pile: [],

@@ -1,29 +1,45 @@
-import type { AnyGame, GameSetting } from '../core/match';
-import { findGame } from '../games';
+import { settingsAt, type AnyGame, type GameSetting } from '../core/match';
+import { isDraw } from '../core/draw';
+import { findGame, games } from '../games';
 import { h } from './dom';
-import type { GameChoice } from './gamePicker';
+import { loadChoice, type GameChoice } from './choices';
 
 /** Quantas regras, as primeiras do jogo, aparecem sempre no resumo. */
 const MAIN_RULES = 3;
-/** Com mais regras que isto, elas ganham uma tela própria. */
+/** Com mais regras que isto, sem contar os sorteios, elas ganham uma tela própria. */
 const MAX_INLINE = 4;
 let groups = 0;
 
-export const hasRulesScreen = (game: AnyGame) => game.settings.length > MAX_INLINE;
+export const hasRulesScreen = (game: AnyGame) => 
+  game.settings.filter((setting) => !isDraw(setting)).length > MAX_INLINE;
+
+const isToggle = (setting: GameSetting) => 'choices' in setting && setting.toggle !== undefined;
+
+function valueLabel(setting: GameSetting, value: number): string {
+  return 'choices' in setting ? setting.choices.find((choice) => choice.value === value)!.label : String(value);
+}
 
 /** As regras principais e as que foram mudadas, em uma linha. */
-export function describeRules({ game: id, settings }: GameChoice): string {
-  const text = findGame(id)!
-    .settings.filter((setting, i) => i < MAIN_RULES || settings[setting.id] !== setting.default)
+export function describeRules({ game: id, seats, settings }: GameChoice): string {
+  const text = settingsAt(findGame(id)!, seats)
+    .filter((setting, i) => (i < MAIN_RULES && !isToggle(setting)) || settings[setting.id] !== setting.default)
     .map((setting) => {
-      const value = settings[setting.id]!;
-      return 'choices' in setting
-        ? setting.choices.find((choice) => choice.value === value)!.label
-        : `${setting.label}: ${value}`;
+      const label = valueLabel(setting, settings[setting.id]!);
+      return 'choices' in setting ? label : `${setting.label}: ${label}`;
     })
     .join(', ');
   return text.charAt(0) + text.slice(1).toLowerCase();
 }
+
+/** Todas as regras, para quem só pode olhar. */
+export const rulesList = ({ game: id, seats, settings }: GameChoice) =>
+  h(
+    'dl',
+    { className: 'rules-list' },
+    ...settingsAt(findGame(id)!, seats).map((setting) =>
+      h('div', {}, h('dt', {}, setting.label), h('dd', {}, valueLabel(setting, settings[setting.id]!))),
+    ),
+  );
 
 /** Opções lado a lado, uma só escolhida. */
 function segments(
@@ -52,6 +68,17 @@ function segments(
   );
 }
 
+/** Troca o jogo em `choice`, com as regras da última vez, e mantém a mesa se o outro também aceitar. */
+export function gameField(choice: GameChoice, onChange: () => void): HTMLElement {
+  const options = games.map(({ name }, value) => ({ value, label: name }));
+  return segments('Jogo', options, games.findIndex(({ id }) => id === choice.game), (index) => {
+    const game = games[index]!;
+    const { seats } = choice;
+    Object.assign(choice, loadChoice(game.id), game.seatOptions.includes(seats) && { seats });
+    onChange();
+  });
+}
+
 export function seatsField(choice: GameChoice, onChange: () => void): HTMLElement[] {
   const { seatOptions, partners } = findGame(choice.game)!;
   if (seatOptions.length < 2) return [];
@@ -69,7 +96,7 @@ export function seatsField(choice: GameChoice, onChange: () => void): HTMLElemen
 
 /** Um campo por regra. Cada mudança já fica em `choice`. */
 export function ruleFields(choice: GameChoice, onChange: () => void): HTMLElement[] {
-  const { settings } = findGame(choice.game)!;
+  const settings = settingsAt(findGame(choice.game)!, choice.seats);
   const set = (id: string, value: number) => {
     choice.settings = { ...choice.settings, [id]: value };
     onChange();
@@ -82,12 +109,12 @@ export function ruleFields(choice: GameChoice, onChange: () => void): HTMLElemen
       ? toggle(setting.toggle, value === 1, (on) => pick(Number(on)))
       : segments(setting.label, setting.choices, value, pick);
   };
-  // As chaves ficam juntas, depois das outras.
-  const isToggle = (setting: GameSetting) => 'choices' in setting && setting.toggle !== undefined;
-  const switches = settings.filter(isToggle).map(field);
+  // As chaves ficam juntas, depois das outras, e os sorteios à parte.
+  const switches = settings.filter((setting) => isToggle(setting) && !isDraw(setting)).map(field);
   return [
     ...settings.filter((setting) => !isToggle(setting)).map(field),
     ...(switches.length > 0 ? [h('div', { className: 'switches' }, ...switches)] : []),
+    h('fieldset', { className: 'switches' }, h('legend', {}, 'Sorteios'), ...settings.filter(isDraw).map(field)),
   ];
 }
 

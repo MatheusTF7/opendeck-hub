@@ -4,11 +4,10 @@ import {
 } from './cardArt';
 import { h } from './dom';
 
-const SAMPLE: readonly Card[] = ['AS', 'QH', 'KC'];
 let pickers = 0;
 
 /** Escolha das cartas e do verso, só para este aparelho. `sample` são as cartas da amostra. */
-export function deckFields(sample: readonly Card[], onChange?: () => void): HTMLElement[] {
+export function deckFields(sample: readonly Card[]): HTMLElement[] {
   const group = `deck${pickers++}`;
   const credit = h('p', { className: 'credit' });
   const refresh = () => {
@@ -37,7 +36,6 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
             onchange: () => {
               choose(option);
               refresh();
-              onChange?.();
             },
           }),
           // lazy: as amostras só são baixadas quando a pessoa abre a escolha.
@@ -52,12 +50,4 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
     h('p', { className: 'credit' }, 'Só muda neste aparelho.'),
     credit,
   ];
-}
-
-/** A mesma escolha, recolhida, para telas com outros assuntos. */
-export function deckPicker(): HTMLElement {
-  const title = h('summary', {});
-  const refresh = () => (title.textContent = `Baralho: ${currentDeck().label}`);
-  refresh();
-  return h('details', { className: 'fold' }, title, ...deckFields(SAMPLE, refresh));
 }

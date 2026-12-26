@@ -1,9 +1,9 @@
 import { savedName } from '../net/client';
 import { findGame } from '../games';
-import { loadChoice, saveChoice } from './choices';
+import { drawsSeats } from '../core/draw';
+import { inPairs, loadChoice, saveChoice, type GameChoice } from './choices';
 import { coverOf, fan } from './covers';
 import { h } from './dom';
-import { seatGroups, type GameChoice } from './gamePicker';
 import type { Page } from './navigation';
 import { describeRules, hasRulesScreen, ruleFields, seatsField } from './rulesForm';
 import { alwaysSkipsDeal, newSession, setAlwaysSkipDeal, type Session } from './session';
@@ -38,15 +38,25 @@ export function gamePage(gameId: string, { onBack, onRules, onLocal, onRoom, can
       room.disabled = false;
     }
   });
+  // Algumas regras só fazem diferença com a mesa cheia.
+  const rules = h('div', { className: 'fields' });
+  const showRules = () =>
+    rules.replaceChildren(
+      ...(hasRulesScreen(game)
+        ? [linkCard('Regras da mesa', describeRules(choice), onRules)]
+        : ruleFields(choice, save)),
+    );
+  showRules();
   const element = h(
     'div',
     { className: 'screen game' },
     h('div', { className: 'hero' }, backButton(onBack, 'Voltar aos jogos'), fan(cover), h('h1', {}, game.name)),
     h('p', { className: 'about' }, cover.about),
-    ...seatsField(choice, save),
-    ...(hasRulesScreen(game)
-      ? [linkCard('Regras da mesa', describeRules(choice), onRules)]
-      : ruleFields(choice, save)),
+    ...seatsField(choice, () => {
+      save();
+      showRules();
+    }),
+    rules,
     h('footer', {}, status, room, action('Jogar só neste aparelho', onLocal, 'plain', 'phone')),
   );
   element.style.setProperty('--cover', cover.color);
@@ -71,8 +81,9 @@ const defaultName = (seat: number) => `Jogador ${seat + 1}`;
 const typed: string[] = [];
 
 /** Um aparelho só, que passa de mão em mão: quem senta em cada lugar. */
-export function localPage(gameId: string, onBack: () => void, onStart: (session: Session) => void): Page {
+export function localPage(gameId: string, onBack: () => void, onStart: (session: Session, choice: GameChoice) => void): Page {
   const choice = loadChoice(gameId);
+  const drawn = drawsSeats(choice.settings, choice.seats);
   typed[0] ??= savedName();
   const hide = h('input', { type: 'checkbox', name: 'hide', checked: true });
   hide.setAttribute('role', 'switch');
@@ -86,14 +97,17 @@ export function localPage(gameId: string, onBack: () => void, onStart: (session:
       type: 'text', name: `seat${seat}`, placeholder: defaultName(seat), maxLength: 12, autocomplete: 'off', value: typed[seat] ?? '',
     });
     input.oninput = () => (typed[seat] = input.value);
-    return h('label', {}, `Lugar ${seat + 1}`, input);
+    return h('label', {}, drawn ? defaultName(seat) : `Lugar ${seat + 1}`, input);
   };
+  const group = (title: string, seats: number[]) =>
+    h('fieldset', { className: 'names' }, h('legend', {}, title), ...seats.map(nameField));
   const form = h(
     'form',
     {},
-    ...seatGroups(findGame(gameId)!, choice.seats).map(({ title, seats }) =>
-      h('fieldset', { className: 'names' }, h('legend', {}, title), ...seats.map(nameField)),
-    ),
+    ...(inPairs(findGame(gameId)!, choice.seats) && !drawn
+      ? [group('Dupla 1', [0, 2]), group('Dupla 2', [1, 3])]
+      : [group('Jogadores', Array.from({ length: choice.seats }, (_, seat) => seat))]),
+    ...(drawn ? [h('p', { className: 'about' }, 'Os lugares são sorteados quando a partida começar.')] : []),
     h(
       'div',
       { className: 'switches' },
@@ -105,7 +119,7 @@ export function localPage(gameId: string, onBack: () => void, onStart: (session:
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const names = Array.from({ length: choice.seats }, (_, seat) => typed[seat]?.trim() || defaultName(seat));
-    onStart(newSession(choice, names, hide.checked));
+    onStart(newSession(choice, names, hide.checked), choice);
   });
   return { element: screen('local', 'Quem vai jogar?', onBack, form) };
 }

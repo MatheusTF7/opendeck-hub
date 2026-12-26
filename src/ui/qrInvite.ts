@@ -3,6 +3,7 @@ import type { QrInvite } from '../net/qrLink';
 import { QrSignalError } from '../net/qrSignal';
 import { h } from './dom';
 import { QrCamera } from './qrCamera';
+import { action, screen } from './shell';
 
 /** Tela do anfitrião: mostra o convite e, embaixo, lê a resposta de cada convidado. */
 export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): void; readonly isOpen: boolean } {
@@ -12,20 +13,30 @@ export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): voi
     noCamera: 'Este aparelho não tem câmera. Abra a sala em um celular.',
   });
   const { video } = camera;
-  const status = h('p', { role: 'status' }, 'Abrindo a câmera…');
-  const retry = h('button', { className: 'primary', type: 'button', hidden: true }, 'Tentar de novo');
-  const done = h('button', { className: 'secondary', type: 'button' }, 'Concluir');
+  const status = h('p', { className: 'status', role: 'status' }, 'Abrindo a câmera…');
+  const retry = action('Tentar de novo', () => void run());
   const steps = h(
     'ol',
-    {},
-    h('li', {}, 'O convidado toca em “Entrar em uma sala” e lê este QR code.'),
-    h('li', {}, 'O celular dele mostra outro QR code. Aponte a sua câmera para ele.'),
+    { className: 'steps' },
+    h('li', {}, h('h2', {}, 'O convidado lê este QR code'), h('p', {}, 'Ele toca em Entrar em uma sala.'), qr),
+    h(
+      'li',
+      {},
+      h('h2', {}, 'Você lê o que aparecer na tela dele'),
+      h('div', { className: 'viewfinder' }, video, h('span', { className: 'aim' })),
+    ),
   );
   const dialog = h(
     'dialog',
-    { className: 'result scan' },
-    h('h2', {}, 'Ligar direto por QR code'),
-    steps, qr, video, status, retry, done,
+    { className: 'sheet' },
+    screen(
+      'direct',
+      'Ligar por QR code',
+      () => close(),
+      h('p', { className: 'about' }, 'Um convidado por vez, todos no mesmo Wi-Fi. A partida não usa internet.'),
+      steps,
+      h('footer', {}, status, retry, action('Concluir', () => close(), 'plain')),
+    ),
   );
 
   let closed = false;
@@ -49,7 +60,7 @@ export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): voi
 
   const run = async () => {
     retry.hidden = true;
-    qr.hidden = video.hidden = false;
+    steps.hidden = false;
     try {
       // A câmera vem antes do convite: com ela liberada, o navegador deixa de esconder o IP da
       // rede, e a ligação funciona mesmo em roteadores que bloqueiam os nomes `.local`.
@@ -74,7 +85,7 @@ export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): voi
       if (closed) return;
       camera.stop();
       invite?.cancel();
-      qr.hidden = video.hidden = true;
+      steps.hidden = true;
       status.textContent = messageOf(error);
       retry.hidden = false;
     }
@@ -96,8 +107,6 @@ export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): voi
     }
   };
 
-  retry.onclick = () => void run();
-  done.onclick = close;
   dialog.addEventListener('close', close);
   document.body.append(dialog);
   dialog.showModal();

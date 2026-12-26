@@ -1,5 +1,6 @@
 import { buildDeck, RANKS, sortCards, type Card } from '../../core/cards';
 import { packetSetting } from '../../core/deal';
+import { drawSettings, drawsStarter, firstDealer } from '../../core/draw';
 import { RuleError, type GameModule } from '../../core/match';
 import { splitIntoMelds, type Meld } from '../../core/melds';
 import { shuffle, type RngState } from '../../core/rng';
@@ -16,6 +17,8 @@ export interface BatidinhaConfig {
   cutIn: boolean;
   /** Quantas cartas o carteador dá por vez (ver `core/deal.ts`). Só muda a animação. */
   packet: number;
+  /** Sorteia quem começa a primeira rodada; sem isso, começa o lugar 2. */
+  drawStarter: boolean;
 }
 
 const PACKET = 3;
@@ -279,14 +282,16 @@ export const batidinha: GameModule<BatidinhaConfig, BatidinhaState, BatidinhaEve
       ],
     },
     packetSetting(PACKET),
+    ...drawSettings(false),
   ],
-  configure: (seats, { handSize, lives, cutIn, packet }) => ({
+  configure: (seats, { handSize, lives, cutIn, packet, ...rest }) => ({
     seats,
     direction: 'ccw',
     handSize: handSize!,
     lives: lives!,
     cutIn: cutIn === 1,
     packet: packet!,
+    drawStarter: drawsStarter(rest),
   }),
 
   setup(config, rng) {
@@ -295,7 +300,7 @@ export const batidinha: GameModule<BatidinhaConfig, BatidinhaState, BatidinhaEve
       rng,
       phase: 'draw',
       round: 1,
-      dealer: 0,
+      dealer: firstDealer(rng, config.seats, config.drawStarter),
       turn: 0,
       stock: [],
       discards: [],
