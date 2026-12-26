@@ -143,12 +143,18 @@ describe('partida', () => {
   });
 
   test('derruba quem ficou em silêncio e mantém quem responde', () => {
-    clock = 10_000;
-    for (const phone of phones.slice(1)) phone.say({ t: 'ping' });
-    clock = 13_000;
-    room.dropSilent();
+    for (clock = 2_000; clock <= 14_000; clock += 2_000) {
+      for (const phone of phones.slice(1)) phone.say({ t: 'ping' });
+      room.dropSilent();
+    }
     expect(phones.map((phone) => phone.closed)).toEqual([true, false, false, false]);
     expect(phones[1]!.info.seats[0]!.online).toBe(false);
+  });
+
+  test('se o host dormiu, ninguém é derrubado antes de ter chance de falar', () => {
+    clock = 60_000;
+    room.dropSilent();
+    expect(phones.some((phone) => phone.closed)).toBe(false);
   });
 
   test('o host pode reiniciar no meio da mão', () => {

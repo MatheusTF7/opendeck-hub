@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.matheustf7.opendeckhub",
+  "appName": "OpenDeck Hub",
+  "webDir": "dist",
+  "backgroundColor": "#12313d",
+  "plugins": {
+    "SystemBars": { "style": "DARK" }
+  }
+}

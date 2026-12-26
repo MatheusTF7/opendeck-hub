@@ -4,13 +4,20 @@ const RETRY_MS = [300, 1_000, 2_000, 4_000];
 /** Ao voltar para a tela, quanto esperar uma resposta antes de refazer a conexão. */
 const WAKE_MS = 2_000;
 
-interface Handlers {
+export interface LinkHandlers {
   onMessage(message: HostMessage): void;
   onStatus(online: boolean): void;
 }
 
+/** Ligação de um jogador com a sala, pela rede ou dentro do próprio host. */
+export interface HostLink {
+  /** false se não há conexão agora. */
+  send(message: ClientMessage): boolean;
+  stop(): void;
+}
+
 /** Conexão com o host que se refaz sozinha. O lugar volta pelo token. */
-export class HostClient {
+export class HostClient implements HostLink {
   private socket: WebSocket | null = null;
   private attempts = 0;
   private lastHeard = 0;
@@ -21,7 +28,7 @@ export class HostClient {
 
   constructor(
     private readonly token: string,
-    private readonly handlers: Handlers,
+    private readonly handlers: LinkHandlers,
   ) {
     this.heartbeat = setInterval(() => {
       if (this.socket && Date.now() - this.lastHeard > SILENCE_MS) this.reconnect();
@@ -32,7 +39,6 @@ export class HostClient {
     this.connect();
   }
 
-  /** false se não há conexão agora. */
   send(message: ClientMessage): boolean {
     if (this.socket?.readyState !== WebSocket.OPEN) return false;
     this.socket.send(JSON.stringify(message));

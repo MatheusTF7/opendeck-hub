@@ -48,9 +48,11 @@ export class Room {
   private match: Match<TresseteConfig, TresseteState, TresseteEvent, TresseteView> | null = null;
   private readonly peers = new Map<Connection, { token: string | null; lastSeen: number }>();
   private readonly now: () => number;
+  private lastCheck: number;
 
   constructor(private readonly options: RoomOptions = {}) {
     this.now = options.now ?? Date.now;
+    this.lastCheck = this.now();
     if (options.saved) this.restore(options.saved);
   }
 
@@ -65,8 +67,16 @@ export class Room {
 
   /** Derruba quem parou de responder. Chame de tempos em tempos. */
   dropSilent(): void {
+    const now = this.now();
+    const asleep = now - this.lastCheck > SILENCE_MS / 2;
+    this.lastCheck = now;
+    if (asleep) {
+      // Quem dormiu foi o host: os outros podem ter falado sem ele ouvir.
+      for (const peer of this.peers.values()) peer.lastSeen = now;
+      return;
+    }
     for (const [connection, peer] of [...this.peers]) {
-      if (this.now() - peer.lastSeen <= SILENCE_MS) continue;
+      if (now - peer.lastSeen <= SILENCE_MS) continue;
       connection.close();
       this.disconnect(connection);
     }
@@ -92,6 +102,11 @@ export class Room {
       if (!(error instanceof RuleError)) throw error;
       connection.send({ t: 'error', message: error.message });
     }
+  }
+
+  /** Reenvia a situação da sala a todos; use quando os endereços mudarem. */
+  announce(): void {
+    this.broadcastRoom();
   }
 
   // ---- Mensagens ----

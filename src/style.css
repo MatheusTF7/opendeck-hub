@@ -14,7 +14,11 @@
   background: var(--table);
 }
 * { box-sizing: border-box; }
-body { margin: 0; }
+body {
+  margin: 0;
+  /* No app, a tela vai até embaixo das barras do sistema. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -45,7 +49,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .banner {
   position: fixed;
   z-index: 10;
-  top: 68px;
+  top: calc(68px + env(safe-area-inset-top));
   left: 50%;
   translate: -50% 0;
   width: max-content;
@@ -105,7 +109,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .url { overflow-wrap: anywhere; user-select: all; }
 
 /* Mesa */
-.board { position: relative; height: 100dvh; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.board { position: relative; height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: hidden; user-select: none; -webkit-user-select: none; }
 .board header {
   position: relative;
   z-index: 2;

@@ -5,10 +5,12 @@ const DEFAULT_NAMES = ['Jogador 1', 'Jogador 2', 'Jogador 3', 'Jogador 4'];
 
 interface HomeOptions {
   onLocal(session: Session): void;
-  onNetwork(): void;
+  onNetwork(): Promise<void> | void;
+  /** Este aparelho pode hospedar a sala, em vez de só entrar em uma. */
+  canHost: boolean;
 }
 
-export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork }: HomeOptions): void {
+export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, canHost }: HomeOptions): void {
   const names = DEFAULT_NAMES.map((name, seat) =>
     h('input', { type: 'text', name: `seat${seat}`, placeholder: name, maxLength: 12, autocomplete: 'off' }),
   );
@@ -39,13 +41,31 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork }: H
     onStart(newSession(chosen, hide.checked, target.valueAsNumber));
   });
 
+  const network = h('button', { className: 'primary', type: 'button' }, canHost ? 'Abrir sala' : 'Jogar em rede');
+  const hint = h(
+    'p',
+    { className: 'hint', role: 'status' },
+    canHost
+      ? 'Os outros entram pelo navegador, no mesmo Wi-Fi, sem instalar nada.'
+      : 'Cada um no próprio celular, todos no mesmo Wi-Fi.',
+  );
+  network.onclick = async () => {
+    network.disabled = true;
+    try {
+      await onNetwork();
+    } catch (error) {
+      network.disabled = false;
+      hint.textContent = error instanceof Error ? error.message : String(error);
+    }
+  };
+
   const home = h(
     'div',
     { className: 'home' },
     h('h1', {}, 'Tressete'),
     h('p', {}, 'Quatro jogadores, em duplas.'),
-    h('button', { className: 'primary', type: 'button', onclick: onNetwork }, 'Jogar em rede'),
-    h('p', { className: 'hint' }, 'Cada um no próprio celular, todos no mesmo Wi-Fi.'),
+    network,
+    hint,
     h('h2', {}, 'Em um aparelho só'),
   );
   const saved = loadSession();

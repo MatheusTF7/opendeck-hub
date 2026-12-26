@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">OpenDeck Hub</string>
+    <string name="title_activity_main">OpenDeck Hub</string>
+    <string name="package_name">io.github.matheustf7.opendeckhub</string>
+    <string name="custom_url_scheme">io.github.matheustf7.opendeckhub</string>
+    <string name="room_channel">Sala aberta</string>
+    <string name="room_open">Sala aberta</string>
+    <string name="room_open_hint">Este celular está hospedando a partida.</string>
+</resources>

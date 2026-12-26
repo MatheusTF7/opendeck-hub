@@ -1,4 +1,6 @@
 import './style.css';
+import { AppHost, canHost } from './net/appHost';
+import { HostClient, playerToken } from './net/client';
 import { renderHome } from './ui/home';
 import { NetworkGame } from './ui/network';
 import { localPort, type Session } from './ui/session';
@@ -10,7 +12,7 @@ const NETWORK_HASH = '#rede';
 
 function showHome(): void {
   history.replaceState(null, '', location.pathname + location.search);
-  renderHome(root, { onLocal: showTable, onNetwork: showNetwork });
+  renderHome(root, { onLocal: showTable, onNetwork: canHost ? openRoom : joinRoom, canHost });
 }
 
 function showTable(session: Session): void {
@@ -23,10 +25,26 @@ function showTable(session: Session): void {
   );
 }
 
-function showNetwork(): void {
+function joinRoom(): void {
   history.replaceState(null, '', NETWORK_HASH);
-  new NetworkGame(root, showHome);
+  new NetworkGame(root, {
+    connect: (handlers) => new HostClient(playerToken(), handlers),
+    hosting: false,
+    onExit: showHome,
+  });
 }
 
-if (location.hash === NETWORK_HASH) showNetwork();
+async function openRoom(): Promise<void> {
+  const host = await AppHost.open();
+  new NetworkGame(root, {
+    connect: (handlers) => host.connect(handlers),
+    hosting: true,
+    onExit() {
+      host.close();
+      showHome();
+    },
+  });
+}
+
+if (!canHost && location.hash === NETWORK_HASH) joinRoom();
 else showHome();

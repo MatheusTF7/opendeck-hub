@@ -1,7 +1,7 @@
 import { renderSVG } from 'uqr';
 import { RuleError, type SeatUpdate } from '../core/match';
 import type { Seat } from '../core/table';
-import { HostClient, playerToken, savedName, saveName } from '../net/client';
+import { savedName, saveName, type HostLink, type LinkHandlers } from '../net/client';
 import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
 import type { TresseteEvent, TresseteView } from '../games/tressete/rules';
 import { h } from './dom';
@@ -10,12 +10,19 @@ import { TresseteTable } from './tresseteTable';
 
 type Listener = (update: SeatUpdate<TresseteEvent, TresseteView>) => void;
 
+interface NetworkOptions {
+  connect(handlers: LinkHandlers): HostLink;
+  /** A sala roda neste aparelho: sair dela a fecha para todos. */
+  hosting: boolean;
+  onExit(): void;
+}
+
 /** Partida em rede vista deste aparelho: conexão, sala e mesa. */
 export class NetworkGame {
   private readonly banner = h('div', { className: 'banner', role: 'status', hidden: true });
   private readonly leaveDialog = h('dialog', { className: 'result' });
   private readonly lobby: Lobby;
-  private client: HostClient;
+  private client: HostLink;
   private room: RoomInfo | null = null;
   private view: TresseteView | null = null;
   private table: TresseteTable | null = null;
@@ -23,16 +30,16 @@ export class NetworkGame {
 
   constructor(
     private readonly root: HTMLElement,
-    private readonly onExit: () => void,
+    private readonly options: NetworkOptions,
   ) {
-    this.lobby = new Lobby((message) => this.send(message), () => this.exit());
+    this.lobby = new Lobby((message) => this.send(message), () => this.exit(), options.hosting);
     document.body.append(this.banner, this.leaveDialog);
     root.replaceChildren(this.lobby.element);
     this.client = this.connect();
   }
 
-  private connect(): HostClient {
-    return new HostClient(playerToken(), {
+  private connect(): HostLink {
+    return this.options.connect({
       onMessage: (message) => this.receive(message),
       onStatus: (online) => this.showBanner(online ? null : 'Sem conexão. Tentando de novo…'),
     });
@@ -43,7 +50,7 @@ export class NetworkGame {
     this.closeTable();
     this.banner.remove();
     this.leaveDialog.remove();
-    this.onExit();
+    this.options.onExit();
   }
 
   private send(message: ClientMessage): void {
@@ -136,10 +143,16 @@ export class NetworkGame {
       h('button', { className, type: 'button', onclick }, label);
     this.leaveDialog.replaceChildren(
       h('h2', {}, 'Sair da partida?'),
-      h('p', {}, 'Seu lugar fica guardado. Os outros esperam você voltar.'),
+      h(
+        'p',
+        {},
+        this.options.hosting
+          ? 'Este celular é o anfitrião: sair fecha a sala. A partida fica salva e continua quando você abrir a sala de novo.'
+          : 'Seu lugar fica guardado. Os outros esperam você voltar.',
+      ),
       option('Continuar jogando', 'primary', () => this.leaveDialog.close()),
-      option('Sair e voltar depois', 'secondary', () => this.exit()),
-      option('Encerrar para todos', 'secondary danger', () => {
+      option(this.options.hosting ? 'Fechar a sala' : 'Sair e voltar depois', 'secondary', () => this.exit()),
+      option('Encerrar a partida', 'secondary danger', () => {
         this.leaveDialog.close();
         this.client.send({ t: 'end' });
       }),
@@ -175,6 +188,7 @@ class Lobby {
   constructor(
     private readonly send: (message: ClientMessage) => void,
     onBack: () => void,
+    private readonly hosting: boolean,
   ) {
     this.start.onclick = () => this.trySend({ t: 'start', target: this.target.valueAsNumber });
     this.name.onchange = () => saveName(this.name.value.trim());
@@ -185,7 +199,7 @@ class Lobby {
         'div',
         { className: 'row' },
         h('h1', {}, 'Sala'),
-        h('button', { className: 'exit', type: 'button', onclick: onBack }, 'Sair'),
+        h('button', { className: 'exit', type: 'button', onclick: onBack }, hosting ? 'Fechar sala' : 'Sair'),
       ),
       h('label', { className: 'field' }, 'Seu nome', this.name),
       this.seats,
@@ -252,7 +266,13 @@ class Lobby {
 
     if (candidates.length === 0) {
       this.invite.replaceChildren(
-        h('p', {}, 'Os celulares ainda não alcançam este PC. Inicie o jogo com "npm run host".'),
+        h(
+          'p',
+          {},
+          this.hosting
+            ? 'Conecte este celular ao Wi-Fi, ou ligue o roteador dele, para chamar os outros.'
+            : 'Os celulares ainda não alcançam este PC. Inicie o jogo com "npm run host".',
+        ),
       );
       return;
     }
