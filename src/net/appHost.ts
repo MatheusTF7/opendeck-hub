@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import { playerToken, type HostLink, type LinkHandlers } from './client';
-import { PING_MS, type ClientMessage } from './protocol';
-import { Room, type Connection } from './room';
+import type { HostLink, LinkHandlers } from './client';
+import { LocalRoom } from './localRoom';
+import type { Connection } from './room';
 
 interface LanHostPlugin {
   start(): Promise<{ port: number }>;
@@ -16,22 +16,18 @@ interface LanHostPlugin {
 }
 
 const LanHost = registerPlugin<LanHostPlugin>('LanHost');
-const STORAGE_KEY = 'opendeck:room';
 
-/** No app, este aparelho hospeda a sala; no navegador, só entra na de outro. */
-export const canHost = Capacitor.isNativePlatform();
+/** Dentro do app Android, a sala atende a rede local sem precisar de internet. */
+export const inApp = Capacitor.isNativePlatform();
 
 /** Sala hospedada neste celular: a `Room` roda aqui, e o plugin nativo cuida só da rede. */
 export class AppHost {
   private urls: string[] = [];
   private readonly guests = new Map<number, Connection>();
-  private readonly room = new Room({
-    saved: localStorage.getItem(STORAGE_KEY),
-    onSave: (saved) => localStorage.setItem(STORAGE_KEY, saved),
-    joinUrls: () => this.urls,
-  });
+  private readonly local = new LocalRoom(() => this.urls);
+  private readonly room = this.local.room;
   private listeners: PluginListenerHandle[] = [];
-  private timers: ReturnType<typeof setInterval>[] = [];
+  private addressCheck: ReturnType<typeof setInterval> | undefined;
   private port = 0;
 
   private constructor() {}
@@ -69,11 +65,8 @@ export class AppHost {
     ]);
     ({ port: this.port } = await LanHost.start());
     await this.refreshUrls();
-    this.timers = [
-      setInterval(() => this.room.dropSilent(), 2_000),
-      // O anfitrião pode trocar de Wi-Fi ou ligar o roteador com a sala aberta.
-      setInterval(() => void this.refreshUrls(), 4_000),
-    ];
+    // O anfitrião pode trocar de Wi-Fi ou ligar o roteador com a sala aberta.
+    this.addressCheck = setInterval(() => void this.refreshUrls(), 4_000);
   }
 
   private async refreshUrls(): Promise<void> {
@@ -84,35 +77,14 @@ export class AppHost {
     this.room.announce();
   }
 
-  /** O anfitrião também é jogador, mas não precisa da rede para falar com a sala. */
   connect(handlers: LinkHandlers): HostLink {
-    const { room } = this;
-    let open = true;
-    const connection: Connection = {
-      // Assíncrono como na rede, para a sala nunca ser chamada no meio de um aviso dela.
-      send: (message) => queueMicrotask(() => open && handlers.onMessage(message)),
-      close: () => (open = false),
-    };
-    const send = (message: ClientMessage) => {
-      if (open) room.receive(connection, JSON.stringify(message));
-      return open;
-    };
-    room.connect(connection);
-    send({ t: 'hello', token: playerToken() });
-    const heartbeat = setInterval(() => send({ t: 'ping' }), PING_MS);
-    return {
-      send,
-      stop() {
-        open = false;
-        clearInterval(heartbeat);
-        room.disconnect(connection);
-      },
-    };
+    return this.local.connect(handlers);
   }
 
   /** A partida fica salva e continua quando a sala for aberta de novo. */
   close(): void {
-    for (const timer of this.timers) clearInterval(timer);
+    clearInterval(this.addressCheck);
+    this.local.close();
     for (const listener of this.listeners) void listener.remove();
     void LanHost.stop();
   }

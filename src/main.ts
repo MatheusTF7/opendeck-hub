@@ -1,18 +1,30 @@
 import './style.css';
-import { AppHost, canHost } from './net/appHost';
+import { AppHost, inApp } from './net/appHost';
 import { HostClient, playerToken } from './net/client';
+import { socketPipe, type OpenPipe } from './net/pipe';
+import { PLAY_PATH } from './net/protocol';
+import { guestPipe } from './net/rtc';
+import { CODE_PATTERN } from './net/signalProtocol';
+import { ownCode, roomHash, WebHost } from './net/webHost';
 import { renderHome } from './ui/home';
 import { NetworkGame } from './ui/network';
 import { localPort, type Session } from './ui/session';
 import { TresseteTable } from './ui/tresseteTable';
 
 const root = document.querySelector<HTMLElement>('#app')!;
-/** Está no QR code, e mantém o jogador na sala se a página recarregar. */
+/** Site publicado: as salas são hospedadas pelo navegador de um dos jogadores. */
+const isSite = import.meta.env.MODE === 'web';
+/** Sala do aparelho que serve esta página (PC ou app). Fica no QR code e sobrevive a recarregar. */
 const NETWORK_HASH = '#rede';
 
 function showHome(): void {
   history.replaceState(null, '', location.pathname + location.search);
-  renderHome(root, { onLocal: showTable, onNetwork: canHost ? openRoom : joinRoom, canHost });
+  renderHome(root, {
+    onLocal: showTable,
+    onNetwork: inApp ? openAppRoom : isSite ? openWebRoom : joinLanRoom,
+    canHost: inApp || isSite,
+    ...(isSite && { onCode: enterRoom }),
+  });
 }
 
 function showTable(session: Session): void {
@@ -25,16 +37,32 @@ function showTable(session: Session): void {
   );
 }
 
-function joinRoom(): void {
-  history.replaceState(null, '', NETWORK_HASH);
+function joinRoom(hash: string, pipe: OpenPipe): void {
+  history.replaceState(null, '', hash);
   new NetworkGame(root, {
-    connect: (handlers) => new HostClient(playerToken(), handlers),
+    connect: (handlers) => new HostClient(pipe, playerToken(), handlers),
     hosting: false,
     onExit: showHome,
   });
 }
 
-async function openRoom(): Promise<void> {
+const joinLanRoom = () => joinRoom(NETWORK_HASH, socketPipe(PLAY_PATH));
+
+/** O link da sala é o mesmo para todos; no navegador que a criou, ele reabre a sala. */
+function enterRoom(code: string): void {
+  if (code === ownCode()) openWebRoom();
+  else joinRoom(roomHash(code), guestPipe(code));
+}
+
+function openWebRoom(): void {
+  new NetworkGame(root, {
+    connect: (handlers) => new WebHost().connect(handlers),
+    hosting: true,
+    onExit: showHome,
+  });
+}
+
+async function openAppRoom(): Promise<void> {
   const host = await AppHost.open();
   new NetworkGame(root, {
     connect: (handlers) => host.connect(handlers),
@@ -46,5 +74,10 @@ async function openRoom(): Promise<void> {
   });
 }
 
-if (!canHost && location.hash === NETWORK_HASH) joinRoom();
+// Só dispara quando a pessoa abre outro link nesta aba: as trocas do jogo usam replaceState.
+window.addEventListener('hashchange', () => location.reload());
+
+const invited = location.hash.replace(roomHash(''), '').toUpperCase();
+if (isSite && CODE_PATTERN.test(invited)) enterRoom(invited);
+else if (!isSite && !inApp && location.hash === NETWORK_HASH) joinLanRoom();
 else showHome();

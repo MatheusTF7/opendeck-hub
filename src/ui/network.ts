@@ -7,6 +7,7 @@ import type { TresseteEvent, TresseteView } from '../games/tressete/rules';
 import { h } from './dom';
 import type { TablePort } from './session';
 import { TresseteTable } from './tresseteTable';
+import { keepScreenOn } from './wakeLock';
 
 type Listener = (update: SeatUpdate<TresseteEvent, TresseteView>) => void;
 
@@ -22,6 +23,7 @@ export class NetworkGame {
   private readonly banner = h('div', { className: 'banner', role: 'status', hidden: true });
   private readonly leaveDialog = h('dialog', { className: 'result' });
   private readonly lobby: Lobby;
+  private readonly letScreenSleep = keepScreenOn();
   private client: HostLink;
   private room: RoomInfo | null = null;
   private view: TresseteView | null = null;
@@ -41,12 +43,13 @@ export class NetworkGame {
   private connect(): HostLink {
     return this.options.connect({
       onMessage: (message) => this.receive(message),
-      onStatus: (online) => this.showBanner(online ? null : 'Sem conexão. Tentando de novo…'),
+      onStatus: (problem) => this.showBanner(problem),
     });
   }
 
   private exit(): void {
     this.client.stop();
+    this.letScreenSleep();
     this.closeTable();
     this.banner.remove();
     this.leaveDialog.remove();
@@ -147,7 +150,7 @@ export class NetworkGame {
         'p',
         {},
         this.options.hosting
-          ? 'Este celular é o anfitrião: sair fecha a sala. A partida fica salva e continua quando você abrir a sala de novo.'
+          ? 'Este aparelho é o anfitrião: sair fecha a sala. A partida fica salva e continua quando você abrir a sala de novo.'
           : 'Seu lugar fica guardado. Os outros esperam você voltar.',
       ),
       option('Continuar jogando', 'primary', () => this.leaveDialog.close()),
@@ -291,6 +294,16 @@ class Lobby {
       qr,
       link,
     );
+    const code = candidates[0]!.split('#sala=')[1];
+    if (code) {
+      link.replaceChildren('ou digite o código ', h('b', {}, code));
+      this.invite.append(...this.shareButton(candidates[0]!));
+      if (this.hosting) {
+        this.invite.append(
+          h('p', {}, 'Você é o anfitrião: deixe o jogo aberto na tela. Se sair dele, a partida pausa para todos.'),
+        );
+      }
+    }
     if (candidates.length > 1) {
       const next = h('button', { className: 'secondary', type: 'button' }, 'Não abriu? Tentar outro endereço');
       next.onclick = () => {
@@ -299,6 +312,13 @@ class Lobby {
       };
       this.invite.append(next);
     }
+  }
+
+  private shareButton(url: string): HTMLElement[] {
+    if (!navigator.share) return [];
+    // Rejeita quando a pessoa desiste de compartilhar; não há o que avisar.
+    const share = () => navigator.share({ title: 'OpenDeck Hub', url }).catch(() => {});
+    return [h('button', { className: 'secondary', type: 'button', onclick: share }, 'Enviar o link')];
   }
 
   private trySend(message: ClientMessage): void {

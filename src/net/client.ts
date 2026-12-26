@@ -1,12 +1,16 @@
-import { PING_MS, PLAY_PATH, SILENCE_MS, type ClientMessage, type HostMessage } from './protocol';
+import type { OpenPipe, Pipe } from './pipe';
+import { PING_MS, SILENCE_MS, type ClientMessage, type HostMessage } from './protocol';
+import { readSaved, writeSaved } from './storage';
 
+const OFFLINE = 'Sem conexão. Tentando de novo…';
 const RETRY_MS = [300, 1_000, 2_000, 4_000];
 /** Ao voltar para a tela, quanto esperar uma resposta antes de refazer a conexão. */
 const WAKE_MS = 2_000;
 
 export interface LinkHandlers {
   onMessage(message: HostMessage): void;
-  onStatus(online: boolean): void;
+  /** O que está errado com a conexão, para mostrar ao jogador; null quando está tudo bem. */
+  onStatus(problem: string | null): void;
 }
 
 /** Ligação de um jogador com a sala, pela rede ou dentro do próprio host. */
@@ -18,7 +22,8 @@ export interface HostLink {
 
 /** Conexão com o host que se refaz sozinha. O lugar volta pelo token. */
 export class HostClient implements HostLink {
-  private socket: WebSocket | null = null;
+  private pipe: Pipe | null = null;
+  private open = false;
   private attempts = 0;
   private lastHeard = 0;
   private stopped = false;
@@ -27,11 +32,13 @@ export class HostClient implements HostLink {
   private readonly heartbeat: ReturnType<typeof setInterval>;
 
   constructor(
+    private readonly openPipe: OpenPipe,
     private readonly token: string,
     private readonly handlers: LinkHandlers,
   ) {
     this.heartbeat = setInterval(() => {
-      if (this.socket && Date.now() - this.lastHeard > SILENCE_MS) this.reconnect();
+      // Antes de abrir, quem controla o prazo é o próprio canal.
+      if (this.open && Date.now() - this.lastHeard > SILENCE_MS) this.reconnect();
       else this.send({ t: 'ping' });
     }, PING_MS);
     document.addEventListener('visibilitychange', this.onVisible);
@@ -40,9 +47,7 @@ export class HostClient implements HostLink {
   }
 
   send(message: ClientMessage): boolean {
-    if (this.socket?.readyState !== WebSocket.OPEN) return false;
-    this.socket.send(JSON.stringify(message));
-    return true;
+    return this.open && this.pipe!.send(JSON.stringify(message));
   }
 
   stop(): void {
@@ -52,81 +57,78 @@ export class HostClient implements HostLink {
     clearTimeout(this.wake);
     document.removeEventListener('visibilitychange', this.onVisible);
     window.removeEventListener('online', this.onVisible);
-    this.socket?.close();
-    this.socket = null;
+    this.drop();
   }
 
   private connect(): void {
     clearTimeout(this.retry);
-    this.lastHeard = Date.now();
-    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-    const socket = new WebSocket(`${scheme}://${location.host}${PLAY_PATH}`);
-    this.socket = socket;
-    socket.onopen = () => this.send({ t: 'hello', token: this.token });
-    socket.onmessage = ({ data }) => {
-      if (this.socket !== socket) return;
-      this.lastHeard = Date.now();
-      this.attempts = 0;
-      const message = JSON.parse(data as string) as HostMessage;
-      if (message.t === 'room') this.handlers.onStatus(true);
-      if (message.t !== 'pong') this.handlers.onMessage(message);
-    };
-    socket.onclose = () => {
-      if (this.socket !== socket || this.stopped) return;
-      this.socket = null;
-      this.handlers.onStatus(false);
-      const delay = RETRY_MS[Math.min(this.attempts++, RETRY_MS.length - 1)]!;
-      this.retry = setTimeout(() => this.connect(), delay);
-    };
+    const pipe: Pipe = this.openPipe({
+      onOpen: () => {
+        if (this.pipe !== pipe) return;
+        this.open = true;
+        this.lastHeard = Date.now();
+        this.send({ t: 'hello', token: this.token });
+      },
+      onMessage: (data) => {
+        if (this.pipe !== pipe) return;
+        this.lastHeard = Date.now();
+        this.attempts = 0;
+        const message = JSON.parse(data) as HostMessage;
+        if (message.t === 'room') this.handlers.onStatus(null);
+        if (message.t !== 'pong') this.handlers.onMessage(message);
+      },
+      onWaiting: (text) => {
+        if (this.pipe === pipe) this.handlers.onStatus(text);
+      },
+      onClose: (problem) => {
+        if (this.pipe !== pipe) return;
+        this.drop();
+        this.handlers.onStatus(problem ?? OFFLINE);
+        const delay = RETRY_MS[Math.min(this.attempts++, RETRY_MS.length - 1)]!;
+        this.retry = setTimeout(() => this.connect(), delay);
+      },
+    });
+    this.pipe = pipe;
+  }
+
+  private drop(): void {
+    const old = this.pipe;
+    this.pipe = null;
+    this.open = false;
+    old?.close();
   }
 
   private reconnect(): void {
-    const old = this.socket;
-    this.socket = null;
-    old?.close();
-    this.handlers.onStatus(false);
+    this.drop();
+    this.handlers.onStatus(OFFLINE);
     this.connect();
   }
 
   /** O sistema pode ter matado a conexão com a tela apagada sem avisar a página. */
   private readonly onVisible = () => {
     if (document.visibilityState !== 'visible' || this.stopped) return;
-    if (!this.socket) return this.connect();
     const asked = Date.now();
-    if (!this.send({ t: 'ping' })) return;
+    if (!this.send({ t: 'ping' })) return this.reconnect();
     clearTimeout(this.wake);
     this.wake = setTimeout(() => {
-      if (this.lastHeard < asked) this.reconnect();
+      if (this.open && this.lastHeard < asked) this.reconnect();
     }, WAKE_MS);
   };
 }
 
-/** `perfil` na URL separa jogadores no mesmo navegador, para testar com várias abas. */
-const profile = new URLSearchParams(location.search).get('perfil') ?? '';
-const read = (key: string) => {
-  try {
-    return localStorage.getItem(`opendeck:${key}:${profile}`);
-  } catch {
-    return null;
-  }
-};
-const write = (key: string, value: string) => {
-  try {
-    localStorage.setItem(`opendeck:${key}:${profile}`, value);
-  } catch {
-    // Sem armazenamento, o lugar não volta sozinho depois de recarregar a página.
-  }
-};
-
-export function playerToken(): string {
-  const saved = read('token');
-  if (saved) return saved;
+export function randomToken(): string {
   // crypto.randomUUID não existe em páginas http, que é o caso na rede local.
   const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const token = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-  write('token', token);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function playerToken(): string {
+  const saved = readSaved('token');
+  if (saved) return saved;
+  const token = randomToken();
+  writeSaved('token', token);
   return token;
 }
 
-export const savedName = () => read('name') ?? '';
-export const saveName = (name: string) => write('name', name);
+export const savedName = () => readSaved('name') ?? '';
+export const saveName = (name: string) => writeSaved('name', name);

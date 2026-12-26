@@ -6,10 +6,12 @@ Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Primeiro jogo: 
 npm install
 npm run dev       # desenvolvimento
 npm run dev:lan   # desenvolvimento, acessível por outros aparelhos na mesma rede
-npm run host      # hospeda partidas em rede (porta 5180)
+npm run web       # o site completo no PC, com salas hospedadas pelo navegador (porta 5190)
+npm run deploy    # publica o site na Cloudflare
+npm run host      # hospeda partidas em rede pelo PC (porta 5180)
 npm test
 npm run android   # gera o APK de teste do app Android
-npm run build
+npm run build     # versão para o PC e o app (dist); a do site é build:web (dist-web)
 ```
 
 ## Organização
@@ -17,7 +19,8 @@ npm run build
 - `src/core`: cartas, embaralhamento, vazas e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`.
 - `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `TresseteTable` é a mesa do tressete.
-- `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador.
+- `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`); `WebHost` hospeda a sala na página do anfitrião.
+- `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
 - `android`: app que hospeda a sala. A `Room` roda na página do app (`src/net/appHost.ts`); o plugin nativo `LanHost` só cuida da rede, com um servidor HTTP e WebSocket próprio (`LocalServer.java`).
 - `src/assets`: artes das cartas em SVG (`<número>-<naipe>.svg`; 1 = ás, 11 = valete, 12 = dama, 13 = rei).
@@ -26,7 +29,26 @@ A cena recebe a posição final de cada carta e anima a diferença. Cada carta m
 
 Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), então as cartas dos outros nunca saem do host.
 
+## Jogar pelo site
+
+Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
+
+1. O anfitrião toca em **Abrir sala**. Os outros apontam a câmera para o QR code, recebem o link ou digitam o código.
+2. Cada um escolhe um lugar; com os quatro sentados, qualquer um começa.
+
+- O serviço em `signal` só ajuda os navegadores a se acharem. Depois as jogadas vão direto entre eles, criptografadas (WebRTC). Sem internet, a partida em andamento continua, mas ninguém entra nem volta.
+- O anfitrião precisa manter o jogo na tela. Se sair, a partida pode pausar para todos; ela fica salva no navegador dele e continua quando ele voltar.
+- O link da sala é sempre o mesmo naquele navegador. Aberto pelo anfitrião, ele reabre a sala.
+- Redes que isolam os aparelhos (visitantes, empresas) podem impedir a conexão. Não há servidor de retransmissão (TURN).
+
+Para testar no PC: `npm run web` e abra `http://localhost:5190`. Com várias abas, dê um perfil a cada uma: `http://localhost:5190/?perfil=2#sala=CÓDIGO`. Para chamar celulares, abra a sala pelo IP do PC (`http://<ip>:5190`), senão o QR code aponta para `localhost`.
+
+Para publicar: crie uma conta na Cloudflare, rode `npx wrangler login` e depois `npm run deploy`.
+
 ## App Android
+
+Pausado: compila, mas nunca rodou em um aparelho.
+
 
 O app é só para quem hospeda; os outros entram pelo navegador, com o QR code.
 
@@ -60,6 +82,7 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 - [x] Regras, testes e mesa em um único aparelho
 - [x] Animações completas: embaralhar, cortar, distribuir, jogar e recolher
 - [x] Partida em LAN, com o PC como host provisório e reconexão
-- [ ] App Android como host (falta testar em um celular)
+- [x] Site: um navegador hospeda a sala (falta testar em celulares e publicar)
+- [ ] App Android como host (pausado; falta testar em um celular)
 - [ ] Segundo jogo
 - [ ] Bluetooth, se fizer falta
