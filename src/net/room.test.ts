@@ -54,7 +54,7 @@ beforeEach(() => {
     return phone;
   });
 });
-const start = () => phones[0]!.say({ t: 'start', target: 21 });
+const start = () => phones[0]!.say({ t: 'start' });
 const cutDeck = () => phones[3]!.say({ t: 'action', action: { type: 'cut', position: 9 } });
 
 describe('sala', () => {
@@ -75,13 +75,11 @@ describe('sala', () => {
   });
 
   test('só começa com quatro jogadores, por quem está sentado', () => {
-    new Phone(room, token(9)).say({ t: 'start', target: 21 });
+    new Phone(room, token(9)).say({ t: 'start' });
     phones[3]!.say({ t: 'stand' });
     start();
     expect(phones[0]!.error).toBe('Faltam jogadores');
     phones[3]!.sit(3);
-    phones[0]!.say({ t: 'start', target: 0 });
-    expect(phones[0]!.error).toBe('Pontuação inválida');
     start();
     expect(phones.map((phone) => phone.view.seat)).toEqual([0, 1, 2, 3]);
   });
@@ -183,9 +181,12 @@ const passing: AnyGame = {
   name: 'Passar',
   seatOptions: [2, 3, 4],
   partners: false,
-  defaultTarget: 5,
-  configure: (options) => options,
-  setup: ({ seats, target }) => ({ seats, target, turn: 0 }),
+  settings: [
+    { id: 'target', label: 'Pontos', default: 5, min: 1, max: 9 },
+    { id: 'rule', label: 'Regra', default: 0, choices: [{ value: 0, label: 'a' }, { value: 3, label: 'b' }] },
+  ],
+  configure: (seats, { target, rule }) => ({ seats, target, rule }),
+  setup: (config) => ({ ...config, turn: 0 }),
   seatCount: (state) => state.seats,
   isOver: () => false,
   apply(draft) {
@@ -198,7 +199,9 @@ const passing: AnyGame = {
 
 describe('escolha do jogo', () => {
   const games = [tressete, passing];
-  const setup = (phone: Phone, game: unknown, seats: unknown) => phone.say({ t: 'setup', game, seats });
+  const agreed = { target: 7, rule: 3 };
+  const setup = (phone: Phone, game: unknown, seats: unknown, settings: unknown = agreed) =>
+    phone.say({ t: 'setup', game, seats, settings });
 
   beforeEach(() => {
     room = new Room({ games, onSave: (data) => (saved = data) });
@@ -209,12 +212,12 @@ describe('escolha do jogo', () => {
     phones[0]!.sit(0);
     setup(phones[0]!, 'passar', count);
     for (let seat = 1; seat < count; seat++) phones[seat]!.sit(seat);
-    expect(phones[3]!.info).toMatchObject({ game: 'passar', playing: false });
+    expect(phones[3]!.info).toMatchObject({ game: 'passar', settings: agreed, playing: false });
     expect(phones[3]!.info.seats).toHaveLength(count);
-    phones[0]!.say({ t: 'start', target: 7 });
+    phones[0]!.say({ t: 'start' });
     phones[0]!.say({ t: 'action', action: {} });
     const last = phones[count - 1]!;
-    expect(last.view).toMatchObject({ seat: count - 1, seats: count, target: 7, turn: 1 });
+    expect(last.view).toMatchObject({ seat: count - 1, seats: count, ...agreed, turn: 1 });
     setup(phones[0]!, 'tressete', 4);
     expect(phones[0]!.error).toBe('A partida já começou');
 
@@ -240,6 +243,10 @@ describe('escolha do jogo', () => {
     for (const seats of [1, 5, '2', null, 2.5]) {
       setup(phones[0]!, 'passar', seats);
       expect(phones[0]!.error).toBe('Número de jogadores inválido');
+    }
+    for (const settings of [null, {}, { target: 7 }, { target: 0, rule: 3 }, { target: 1.5, rule: 3 }, { target: 7, rule: 1 }]) {
+      setup(phones[0]!, 'passar', 4, settings);
+      expect(phones[0]!.error).toContain('valor inválido');
     }
     setup(phones[3]!, 'passar', 4);
     expect(phones[3]!.error).toBe('Escolha um lugar primeiro');

@@ -91,7 +91,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .options.sizes { grid-auto-flow: column; grid-auto-columns: 1fr; }
 .options legend { margin-bottom: 4px; padding: 0; font-size: 0.875rem; color: var(--muted); }
 .option { position: relative; display: grid; align-content: center; min-height: 48px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px; }
-.sizes .option { justify-items: center; }
+.sizes .option { justify-items: center; padding-inline: 8px; text-align: center; }
 .option small { color: var(--muted); }
 .home .option input { position: absolute; inset: 0; width: 100%; min-height: 0; height: 100%; margin: 0; opacity: 0; }
 .option:has(:checked) { border-color: var(--accent); }
@@ -143,6 +143,12 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .team span { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--muted); }
 .team b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 .team small { color: var(--muted); }
+/* Placar por jogador, sem duplas. */
+.score.players { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.score.players .team { padding-left: 6px; border-left: 3px solid transparent; }
+.score.players .active { border-color: var(--accent); }
+.score.players .active span { color: var(--ink); }
+.score.players b { font-size: 1rem; white-space: nowrap; }
 .exit { min-width: 48px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: transparent; }
 .info { padding: 6px 12px; text-align: center; font-size: 0.8125rem; color: var(--muted); }
 
@@ -158,7 +164,8 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   border-radius: calc(var(--card-w) * 0.07);
   background: none;
   transition: transform var(--move) var(--delay) cubic-bezier(0.25, 0.75, 0.3, 1);
-  touch-action: manipulation;
+  /* A mão é arrastada com o dedo; a mesa não rola. */
+  touch-action: none;
 }
 .card:disabled { cursor: default; }
 .flipper {
@@ -228,7 +235,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   pointer-events: none;
 }
 .prompt p { margin: 0; font-weight: 600; min-height: 1.4em; }
-.controls { display: flex; align-items: center; justify-content: center; gap: 16px; width: 100%; }
+.controls { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+.controls .secondary { background: var(--table-deep); }
+.controls button { padding-inline: 14px; white-space: nowrap; }
 .controls > * { pointer-events: auto; }
 .controls input { flex: 1; max-width: 260px; min-width: 0; height: 44px; accent-color: var(--accent); }
 
@@ -253,5 +262,8 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .result th:first-child { padding-left: 0; text-align: left; }
 .result thead th { font-size: 0.8125rem; font-weight: 500; color: var(--muted); }
 .result p { margin: 12px 0 20px; font-size: 0.875rem; color: var(--muted); }
+.result table + button { margin-top: 20px; }
+.result .melds { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 1.125rem; color: var(--ink); }
+.melds span { white-space: nowrap; }
 .result .primary, .result .secondary { width: 100%; min-height: 48px; }
 .result button + button { margin-top: 10px; }

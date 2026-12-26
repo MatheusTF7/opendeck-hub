@@ -5,7 +5,7 @@ import { savedName, saveName, type HostLink, type LinkHandlers } from '../net/cl
 import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
 import { findGame } from '../games';
 import { h } from './dom';
-import { gamePicker, seatGroups } from './gamePicker';
+import { describeChoice, gamePicker, seatGroups } from './gamePicker';
 import type { AnyPort, GameTable } from './table';
 import { tableOf } from './tables';
 import { keepScreenOn } from './wakeLock';
@@ -187,18 +187,12 @@ class Lobby {
   private readonly name = h('input', {
     type: 'text', name: 'name', maxLength: 12, autocomplete: 'off', placeholder: 'Seu nome', value: savedName(),
   });
-  private readonly target = h('input', {
-    type: 'number', name: 'target', min: '1', max: '99', value: '21', inputMode: 'numeric',
-  });
   private readonly game = h('div', { className: 'picker' });
   private gameKey = '';
-  /** O jogo a que a pontuação digitada se refere. */
-  private targetGame = '';
   private room: RoomInfo | null = null;
   private readonly seats = h('div', { className: 'pairs' });
   private readonly message = h('p', { className: 'message', role: 'status' }, 'Conectando…');
   private readonly start = h('button', { className: 'primary', type: 'button' }, 'Começar partida');
-  private readonly targetRow = h('label', { className: 'row' }, 'Pontos para vencer', this.target);
   private readonly invite = h('section', { className: 'invite' });
   private inviteUrls = '';
   readonly element: HTMLElement;
@@ -208,7 +202,7 @@ class Lobby {
     onBack: () => void,
     private readonly hosting: boolean,
   ) {
-    this.start.onclick = () => this.trySend({ t: 'start', target: this.target.valueAsNumber });
+    this.start.onclick = () => this.trySend({ t: 'start' });
     this.name.onchange = () => saveName(this.name.value.trim());
     this.element = h(
       'div',
@@ -223,7 +217,6 @@ class Lobby {
       this.game,
       this.seats,
       this.message,
-      this.targetRow,
       this.start,
       this.invite,
     );
@@ -237,18 +230,16 @@ class Lobby {
   }
 
   /** Quem está sentado escolhe o jogo; os outros só veem qual é. */
-  private drawGame({ game: id, seats, you, playing }: RoomInfo): void {
+  private drawGame({ game: id, settings, seats, you, playing }: RoomInfo): void {
     const canChoose = you !== null && !playing;
-    const key = [id, seats.length, canChoose].join();
+    const key = JSON.stringify([id, seats.length, settings, canChoose]);
     if (key === this.gameKey) return;
-    const game = findGame(id)!;
-    if (this.targetGame !== id) this.target.valueAsNumber = game.defaultTarget;
-    this.targetGame = id;
+    const choice = { game: id, seats: seats.length, settings };
     this.gameKey = key;
     this.game.replaceChildren(
       ...(canChoose
-        ? gamePicker({ game: id, seats: seats.length }, (choice) => this.trySend({ t: 'setup', ...choice }))
-        : [h('p', {}, `Jogo: ${game.name}`)]),
+        ? gamePicker(choice, (next) => this.trySend({ t: 'setup', ...next }))
+        : [h('p', {}, describeChoice(choice))]),
     );
   }
 
@@ -266,7 +257,7 @@ class Lobby {
     this.seats.classList.toggle('single', groups.length === 1);
 
     const missing = seats.filter((player) => !player).length;
-    this.start.hidden = this.targetRow.hidden = playing || you === null;
+    this.start.hidden = playing || you === null;
     this.start.disabled = missing > 0;
     if (playing && you === null) {
       this.message.textContent = 'Partida em andamento. Você pode assumir o lugar de quem caiu.';

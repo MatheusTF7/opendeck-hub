@@ -1,4 +1,6 @@
+import { batidinha, type BatidinhaView } from '../games/batidinha/rules';
 import { tressete, type TresseteView } from '../games/tressete/rules';
+import { BatidinhaTable } from './batidinhaTable';
 import type { AnyPort, GameTable } from './table';
 import { TresseteTable } from './tresseteTable';
 
@@ -15,6 +17,10 @@ const tables: Record<string, TableKind> = {
     open: (root, port) => new TresseteTable(root, port),
     progress: ({ handNumber, score }: TresseteView) =>
       `Mão ${handNumber}, placar ${score[0]} a ${score[1]}`,
+  },
+  [batidinha.id]: {
+    open: (root, port) => new BatidinhaTable(root, port),
+    progress: ({ round, lives }: BatidinhaView) => `Rodada ${round}, vidas: ${lives.join(', ')}`,
   },
 };
 

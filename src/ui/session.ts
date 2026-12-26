@@ -1,4 +1,4 @@
-import { Match, type AnyMatch } from '../core/match';
+import { checkSettings, Match, type AnyMatch } from '../core/match';
 import { randomSeed } from '../core/rng';
 import { findGame, restoreMatch } from '../games';
 import type { GameChoice } from './gamePicker';
@@ -15,13 +15,13 @@ export interface Session {
 const STORAGE_KEY = 'opendeck:local';
 
 export function newSession(
-  { game: id, seats }: GameChoice,
+  { game: id, seats, settings }: GameChoice,
   names: string[],
   hideHands: boolean,
-  target: number,
 ): Session {
   const game = findGame(id)!;
-  return { names, hideHands, match: Match.create(game, game.configure({ seats, target }), randomSeed()) };
+  const config = game.configure(seats, checkSettings(game, settings));
+  return { names, hideHands, match: Match.create(game, config, randomSeed()) };
 }
 
 function saveSession({ names, hideHands, match }: Session): void {

@@ -23,9 +23,6 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
   const names = Array.from({ length: MAX_SEATS }, (_, seat) =>
     h('input', { type: 'text', name: `seat${seat}`, placeholder: defaultName(seat), maxLength: 12, autocomplete: 'off' }),
   );
-  const target = h('input', {
-    type: 'number', name: 'target', min: '1', max: '99', required: true, inputMode: 'numeric',
-  });
   const hide = h('input', { type: 'checkbox', name: 'hide', checked: true });
 
   const picker = h('div', { className: 'picker' });
@@ -35,7 +32,6 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
     const groups = seatGroups(game, choice.seats);
     picker.replaceChildren(
       ...gamePicker(choice, (next) => {
-        if (next.game !== choice.game) target.valueAsNumber = findGame(next.game)!.defaultTarget;
         choice = next;
         showChoice();
       }),
@@ -52,7 +48,6 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
     );
     seats.classList.toggle('single', groups.length === 1);
   };
-  target.valueAsNumber = findGame(choice.game)!.defaultTarget;
   showChoice();
 
   const form = h(
@@ -60,7 +55,6 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
     {},
     picker,
     seats,
-    h('label', { className: 'row' }, 'Pontos para vencer', target),
     h('label', { className: 'row' }, 'Esconder as cartas ao passar o celular', hide),
     h('button', { className: 'secondary', type: 'submit' }, 'Começar neste aparelho'),
   );
@@ -69,7 +63,7 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
     const chosen = names
       .slice(0, choice.seats)
       .map((input, seat) => input.value.trim() || defaultName(seat));
-    onStart(newSession(choice, chosen, hide.checked, target.valueAsNumber));
+    onStart(newSession(choice, chosen, hide.checked));
   });
 
   const network = h('button', { className: 'primary', type: 'button' }, canHost ? 'Abrir sala' : 'Jogar em rede');

@@ -1,8 +1,9 @@
 import { Match, type AnyGame, type AnyMatch } from '../core/match';
+import { batidinha } from './batidinha/rules';
 import { tressete } from './tressete/rules';
 
 /** Jogos do hub, na ordem em que aparecem. A mesa de cada um fica em `src/ui/tables.ts`. */
-export const games: readonly AnyGame[] = [tressete];
+export const games: readonly AnyGame[] = [tressete, batidinha];
 
 export function findGame(id: unknown, list = games): AnyGame | undefined {
   return list.find((game) => game.id === id);

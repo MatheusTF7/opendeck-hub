@@ -1,4 +1,4 @@
-import { buildDeck, rankOf, suitOf, SUITS, type Card, type Rank } from '../../core/cards';
+import { buildDeck, rankOf, sortCards, type Card, type Rank } from '../../core/cards';
 import { RuleError, type GameModule } from '../../core/match';
 import { cut, shuffle, type RngState } from '../../core/rng';
 import {
@@ -207,21 +207,13 @@ function applyNextHand(state: TresseteState): TresseteEvent[] {
   return [{ type: 'deckShuffled', dealer: state.dealer }];
 }
 
-function sortHand(hand: readonly Card[], ranks: readonly Rank[]): Card[] {
-  return [...hand].sort(
-    (a, b) =>
-      SUITS.indexOf(suitOf(a)) - SUITS.indexOf(suitOf(b)) ||
-      ranks.indexOf(rankOf(a)) - ranks.indexOf(rankOf(b)),
-  );
-}
-
 export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, TresseteView> = {
   id: 'tressete',
   name: 'Tressete',
   seatOptions: [SEATS],
   partners: true,
-  defaultTarget: defaultConfig.target,
-  configure: ({ target }) => ({ ...defaultConfig, target }),
+  settings: [{ id: 'target', label: 'Pontos para vencer', default: defaultConfig.target, min: 1, max: 99 }],
+  configure: (_seats, { target }) => ({ ...defaultConfig, target: target! }),
 
   setup(config, rng) {
     const state: TresseteState = {
@@ -262,7 +254,7 @@ export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, 
   },
 
   viewFor(state, seat) {
-    const hand = sortHand(state.hands[seat]!, state.config.ranks);
+    const hand = sortCards(state.hands[seat]!, state.config.ranks);
     const canPlay = state.phase === 'play' && state.turn === seat;
     return {
       seat,

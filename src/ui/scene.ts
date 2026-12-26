@@ -39,8 +39,15 @@ export interface Placement extends Point {
   rotation?: number;
   scale?: number;
   delay?: number;
-  look?: 'playable' | 'selected' | 'blocked';
+  look?: 'playable' | 'selected' | 'blocked' | undefined;
+  /** O que o toque informa; sem isto e sem `look`, a carta não responde. */
+  tap?: string;
+  /** Nome para leitores de tela quando não é uma carta aberta. */
+  label?: string;
 }
+
+/** Quanto o dedo anda, em px, até o toque virar arraste. */
+const DRAG_START = 8;
 
 export const MOVE_MS = 320;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -53,10 +60,37 @@ export class CardScene {
   readonly element = h('div', { className: 'scene' });
   private readonly cards = new Map<string, CardElement>();
 
-  constructor(onTap: (card: Card) => void) {
+  /** `onDrag` recebe a posição horizontal do dedo na mesa, e null ao soltar. */
+  constructor(onTap: (id: string) => void, onDrag: (id: string, x: number | null) => void) {
+    const idOf = (event: Event) =>
+      (event.target as Element).closest<HTMLElement>('[data-tap]')?.dataset.tap;
+    let dragged = false;
     this.element.addEventListener('click', (event) => {
-      const target = (event.target as Element).closest<HTMLElement>('[data-card]');
-      if (target) onTap(target.dataset.card as Card);
+      const id = idOf(event);
+      if (id && !dragged) onTap(id);
+      dragged = false;
+    });
+    this.element.addEventListener('pointerdown', (event) => {
+      const id = idOf(event);
+      dragged = false;
+      if (!id || !event.isPrimary) return;
+      const startX = event.clientX;
+      const left = this.element.getBoundingClientRect().left;
+      const move = (next: PointerEvent) => {
+        if (next.pointerId !== event.pointerId) return;
+        dragged ||= Math.abs(next.clientX - startX) > DRAG_START;
+        if (dragged) onDrag(id, next.clientX - left);
+      };
+      const end = (next: PointerEvent) => {
+        if (next.pointerId !== event.pointerId) return;
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', end);
+        window.removeEventListener('pointercancel', end);
+        if (dragged) onDrag(id, null);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', end);
+      window.addEventListener('pointercancel', end);
     });
   }
 
@@ -119,21 +153,21 @@ class CardElement {
   private front: HTMLElement | null = null;
   private clearing: ReturnType<typeof setTimeout> | undefined;
 
-  constructor() {
-    this.element.ariaHidden = 'true';
-  }
-
   place(placement: Placement, index: number, duration: number, delay: number): void {
-    const { x, y, rotation = 0, scale = 1, card, look } = placement;
+    const { x, y, rotation = 0, scale = 1, card, look, tap, label } = placement;
     const { element } = this;
     element.style.setProperty('--move', `${duration}ms`);
     element.style.setProperty('--delay', `${delay}ms`);
     element.style.zIndex = String(index);
     element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${rotation}deg) scale(${scale})`;
     element.dataset.look = look ?? '';
-    element.disabled = !look;
+    element.disabled = !look && !tap;
+    if (tap) element.dataset.tap = tap;
+    else delete element.dataset.tap;
     element.ariaPressed = look ? String(look === 'selected') : null;
     if (card !== this.card) this.turn(card, duration + delay);
+    element.ariaLabel = label ?? (card && cardName(card));
+    element.ariaHidden = element.ariaLabel ? null : 'true';
   }
 
   private turn(card: Card | null, ms: number): void {
@@ -144,15 +178,9 @@ class CardElement {
       this.front?.remove();
       this.front = createFront(card);
       this.flipper.append(this.front);
-      this.element.dataset.card = card;
-      this.element.ariaLabel = cardName(card);
-      this.element.ariaHidden = null;
       return;
     }
-    // A identidade some já; o desenho, só quando a carta terminar de virar.
-    delete this.element.dataset.card;
-    this.element.ariaLabel = null;
-    this.element.ariaHidden = 'true';
+    // O desenho só some quando a carta terminar de virar.
     this.clearing = setTimeout(() => {
       this.front?.remove();
       this.front = null;

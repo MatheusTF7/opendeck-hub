@@ -1,6 +1,6 @@
 # OpenDeck Hub
 
-Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Primeiro jogo: **tressete** (4 jogadores, em duplas).
+Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (4 jogadores, em duplas) e **batidinha** (pife ou cacheta, de 2 a 4 jogadores).
 
 ```
 npm install
@@ -16,9 +16,9 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 
 ## Organização
 
-- `src/core`: cartas, embaralhamento, vazas e `Match`, a partida autoritativa. Não conhece tela nem rede.
+- `src/core`: cartas (um ou dois baralhos), embaralhamento, vazas, trincas e sequências (`melds.ts`) e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
-- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `TresseteTable` é a mesa do tressete, e `tables.ts` liga cada jogo à sua mesa.
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable` e `BatidinhaTable` são as mesas, e `tables.ts` liga cada jogo à sua mesa.
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
@@ -31,9 +31,9 @@ Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), ent
 
 ## Incluir um jogo
 
-1. Escreva as regras em `src/games/<jogo>/rules.ts`, como um `GameModule`. `seatOptions` diz quantos podem jogar, e `partners`, se há duplas.
+1. Escreva as regras em `src/games/<jogo>/rules.ts`, como um `GameModule`. `seatOptions` diz quantos podem jogar; `partners`, se há duplas; e `settings`, o que se escolhe antes de começar (pontos, vidas, cartas na mão).
 2. Inclua o módulo na lista de `src/games/index.ts`.
-3. Crie a mesa, implementando `GameTable`, e registre em `src/ui/tables.ts`.
+3. Crie a mesa, estendendo `BaseTable`, e registre em `src/ui/tables.ts`.
 
 A sala, a tela inicial, a reconexão e a partida salva funcionam sem mudanças.
 
@@ -42,7 +42,7 @@ A sala, a tela inicial, a reconexão e a partida salva funcionam sem mudanças.
 Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
 
 1. O anfitrião toca em **Abrir sala**. Os outros apontam a câmera para o QR code, recebem o link ou digitam o código.
-2. Cada um escolhe um lugar; com os quatro sentados, qualquer um começa.
+2. Cada um escolhe um lugar; com todos os lugares ocupados, qualquer um começa.
 
 - O serviço em `signal` só ajuda os navegadores a se acharem. Depois as jogadas vão direto entre eles, criptografadas (WebRTC). Sem internet, a partida em andamento continua, mas ninguém entra nem volta.
 - O anfitrião precisa manter o jogo na tela. Se sair, a partida pode pausar para todos; ela fica salva no navegador dele e continua quando ele voltar.
@@ -77,7 +77,7 @@ O app é só para quem hospeda; os outros entram pelo navegador, com o QR code.
 
 1. No PC, `npm run host`, abra `http://localhost:5180` e toque em **Jogar em rede**.
 2. Os outros, no mesmo Wi-Fi, apontam a câmera para o QR code da sala.
-3. Cada um escolhe um lugar; com os quatro sentados, qualquer um começa.
+3. Cada um escolhe um lugar; com todos os lugares ocupados, qualquer um começa.
 
 - Quem cai volta para o mesmo lugar, com a mesma mão. Se não puder voltar, outro aparelho pode assumir o lugar.
 - A partida fica salva no PC (na pasta temporária do sistema) e continua se o host reiniciar.
@@ -93,6 +93,16 @@ O app é só para quem hospeda; os outros entram pelo navegador, com o QR code.
 
 Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tressete/rules.ts`).
 
+## Regras da batidinha
+
+- Dois baralhos de 52 cartas, sem curingas. Cada um recebe 9 cartas (ou 6, ou 3) e joga por si.
+- Na vez: comprar do monte ou pegar a última carta do lixo e, depois, descartar uma. Com 3 cartas, só do monte. A carta pega do lixo não pode ser descartada na mesma vez.
+- Trinca: 3 ou 4 cartas do mesmo valor, sem repetir naipe. Sequência: 3 ou mais do mesmo naipe; o ás vem antes do 2 ou depois do rei, sem dar a volta.
+- Bate quem combina todas as cartas, descartando a que sobra ou usando também a comprada.
+- Furar a fila (opcional): quem avisou que está na boa pode bater com o descarte de outro, fora da vez. Se mais de um puder, a preferência segue a ordem da mesa.
+- Cada um começa com 7 ou 10 vidas. Quem não bateu perde 1, ou 2 se a batida usou também a carta extra. Sem vidas, está fora. Em "Uma rodada", quem bate vence.
+- Não há corte. Começa quem joga depois do carteador, no sentido anti-horário. Quando o monte acaba, o lixo é embaralhado e volta, menos a carta de cima.
+
 ## Etapas
 
 - [x] Regras, testes e mesa em um único aparelho
@@ -101,5 +111,5 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 - [x] Site: um navegador hospeda a sala (falta testar em celulares e publicar)
 - [ ] App Android como host (pausado; falta testar em um celular)
 - [x] Hub: escolha de jogo e mesas de 2 a 4 jogadores
-- [ ] Segundo jogo
+- [x] Segundo jogo: batidinha
 - [ ] Bluetooth, se fizer falta

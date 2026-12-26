@@ -1,14 +1,28 @@
-/** Carta como texto ("AS", "10H"): trivial de comparar, salvar e enviar pela rede. */
 export type Suit = 'S' | 'H' | 'C' | 'D';
 export type Rank = 'A' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K';
-export type Card = `${Rank}${Suit}`;
+/**
+ * Carta como texto ("AS", "10H"): trivial de comparar, salvar e enviar pela rede.
+ * O apóstrofo marca a cópia do segundo baralho ("AS'"), para cada carta ser única na mesa.
+ */
+export type Card = `${Rank}${Suit}` | `${Rank}${Suit}'`;
 
 /** Naipes alternando preto e vermelho, para a mão ficar legível. */
 export const SUITS: readonly Suit[] = ['S', 'H', 'C', 'D'];
+export const RANKS: readonly Rank[] = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
-export const suitOf = (card: Card) => card.slice(-1) as Suit;
-export const rankOf = (card: Card) => card.slice(0, -1) as Rank;
+const face = (card: Card) => (card.endsWith("'") ? card.slice(0, -1) : card);
+export const suitOf = (card: Card) => face(card).slice(-1) as Suit;
+export const rankOf = (card: Card) => face(card).slice(0, -1) as Rank;
 
-export function buildDeck(ranks: readonly Rank[]): Card[] {
-  return SUITS.flatMap((suit) => ranks.map((rank): Card => `${rank}${suit}`));
+export function buildDeck(ranks: readonly Rank[], decks: 1 | 2 = 1): Card[] {
+  const single = SUITS.flatMap((suit) => ranks.map((rank) => `${rank}${suit}` as const));
+  return decks === 1 ? single : [...single, ...single.map((card) => `${card}'` as const)];
+}
+
+export function sortCards(cards: readonly Card[], ranks: readonly Rank[]): Card[] {
+  return [...cards].sort(
+    (a, b) =>
+      SUITS.indexOf(suitOf(a)) - SUITS.indexOf(suitOf(b)) ||
+      ranks.indexOf(rankOf(a)) - ranks.indexOf(rankOf(b)),
+  );
 }

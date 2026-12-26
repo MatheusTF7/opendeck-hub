@@ -1,13 +1,13 @@
 import type { RngState } from './rng';
 import type { Seat } from './table';
 
-/** O que se escolhe antes de qualquer partida. */
-export interface TableOptions {
-  /** Um dos `seatOptions` do jogo. */
-  seats: number;
-  /** Pontos para vencer. */
-  target: number;
-}
+/** Uma regra que a mesa combina antes de começar: uma lista de opções ou um número em uma faixa. */
+export type GameSetting = { id: string; label: string; default: number } & (
+  | { choices: readonly { value: number; label: string }[] }
+  | { min: number; max: number }
+);
+/** O valor de cada `GameSetting`, pelo `id`. */
+export type Settings = Record<string, number>;
 
 /** O mínimo que toda visão tem. O resto só interessa à mesa do próprio jogo. */
 export interface SeatView {
@@ -25,8 +25,9 @@ export interface GameModule<Config, State, Event, View> {
   readonly seatOptions: readonly number[];
   /** Com quatro na mesa, quem está frente a frente joga junto. */
   readonly partners: boolean;
-  readonly defaultTarget: number;
-  configure(options: TableOptions): Config;
+  readonly settings: readonly GameSetting[];
+  /** `seats` é um dos `seatOptions`; `settings` já vem conferido por `checkSettings`. */
+  configure(seats: number, settings: Settings): Config;
   setup(config: Config, rng: RngState): State;
   seatCount(state: State): number;
   isOver(state: State): boolean;
@@ -47,6 +48,27 @@ export type AnyMatch = Match<any, any, any, any>;
 
 /** Jogada recusada pelas regras; a mensagem é mostrada ao jogador. */
 export class RuleError extends Error {}
+
+export function defaultSettings(game: AnyGame): Settings {
+  return Object.fromEntries(game.settings.map((setting) => [setting.id, setting.default]));
+}
+
+/** `raw` pode vir de outro aparelho. Lança RuleError se faltar ou sobrar algum valor. */
+export function checkSettings(game: AnyGame, raw: unknown): Settings {
+  const values = Object(raw) as Record<string, unknown>;
+  return Object.fromEntries(
+    game.settings.map((setting) => {
+      const value = values[setting.id];
+      const valid =
+        typeof value === 'number' &&
+        ('choices' in setting
+          ? setting.choices.some((choice) => choice.value === value)
+          : Number.isInteger(value) && value >= setting.min && value <= setting.max);
+      if (!valid) throw new RuleError(`${setting.label}: valor inválido`);
+      return [setting.id, value];
+    }),
+  );
+}
 
 export interface SeatUpdate<Event, View> {
   events: Event[];

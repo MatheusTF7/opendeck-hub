@@ -1,0 +1,420 @@
+import type { Card } from '../core/cards';
+import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
+import type { Seat } from '../core/table';
+import { deckKey, deckPlacements, type DeckPose } from './deck';
+import { h, wait } from './dom';
+import { CardScene, MOVE_MS, type Placement, type Point } from './scene';
+import type { GameTable, TablePort } from './table';
+
+export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
+
+/** Com mais atualizações que isto na fila, a mesa pula para o estado atual em vez de animar tudo. */
+const MAX_BACKLOG = 3;
+
+/** O que toda visão de jogo de cartas precisa ter para a mesa comum funcionar. */
+export interface CardView extends SeatView {
+  hand: Card[];
+  handCounts: number[];
+}
+
+/** Medidas da mesa no tamanho atual da tela. */
+export interface Geometry {
+  width: number;
+  height: number;
+  cardWidth: number;
+  cardHeight: number;
+  center: Point;
+  /** Centro da mão em cada lado: 0 embaixo, 1 direita, 2 em cima, 3 esquerda. */
+  sides: [Point, Point, Point, Point];
+}
+
+interface HandLook {
+  look?: Placement['look'];
+  /** Em alturas de carta, para cima. */
+  raise?: number;
+  /** Posição horizontal fixa, para a carta que está sendo arrastada. */
+  x?: number;
+}
+
+interface HandOptions {
+  /** A mão deste lugar, na ordem em que aparece. */
+  hand: readonly Card[];
+  look(card: Card): HandLook;
+  /** De onde vem uma carta que ainda não estava na mão. */
+  origin?(seat: Seat, index: number, card: Card | null): string | undefined;
+}
+
+/**
+ * O que é igual em qualquer mesa: placar, nomes, avisos, fila de animações, monte e mãos.
+ * Em rede, a visão é sempre a do lugar deste aparelho; com um aparelho só, ela gira para
+ * quem tem a vez. Quem herda chama `start()` no fim do próprio construtor.
+ */
+export abstract class BaseTable<Event, View extends CardView, Action> implements GameTable {
+  protected readonly scene: CardScene;
+  protected readonly scoreBar = h('div', { className: 'score' });
+  protected readonly info = h('div', { className: 'info' });
+  protected readonly status = h('p', { role: 'status' });
+  protected readonly controls = h('div', { className: 'controls' });
+  protected readonly dialog = h('dialog', { className: 'result' });
+  private readonly prompt = h('div', { className: 'prompt' }, this.status, this.controls);
+  private readonly plates = [1, 2, 3].map((side) => h('div', { className: `plate side-${side}` }));
+  protected readonly board: HTMLElement;
+  private readonly resize = new ResizeObserver(() => void this.layout());
+
+  protected view: View;
+  protected selected: Card | null = null;
+  protected concealed = false;
+  protected busy = false;
+  /** Ação enviada ao host, ainda sem resposta. */
+  protected awaiting = false;
+  protected closed = false;
+  /** null quando não há monte de embaralhar na mesa. */
+  protected deck: DeckPose | null = null;
+  protected deckSize = 0;
+  /** Durante a distribuição: ordem em que cada carta sai do monte, e em qual rodada. */
+  private deal: Map<string, { index: number; packet: number }> | null = null;
+  /** Última mão mostrada aberta, para as mesmas cartas virarem ao serem escondidas. */
+  private shown: { seat: Seat; cards: readonly Card[] } = { seat: 0, cards: [] };
+  private queue: SeatUpdate<Event, View>[] = [];
+  private online: readonly boolean[] = [];
+  private unsubscribe = () => {};
+
+  protected constructor(
+    root: HTMLElement,
+    protected port: TablePort<Event, View, Action>,
+  ) {
+    this.scene = new CardScene(
+      (id) => this.tap(id),
+      (id, x) => this.drag(id, x),
+    );
+    const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
+    this.board = h(
+      'div',
+      { className: 'board' },
+      h('header', {}, this.scoreBar, exit),
+      this.info,
+      this.scene.element,
+      ...this.plates,
+      this.prompt,
+      this.dialog,
+    );
+    // Esc não pode fechar o resultado: sem ele não há como seguir.
+    this.dialog.addEventListener('cancel', (event) => event.preventDefault());
+    this.view = port.viewFor(port.seat ?? 0);
+    root.replaceChildren(this.board);
+  }
+
+  protected start(): void {
+    const seat = this.port.seat ?? this.waitingFor(this.view) ?? 0;
+    this.join(seat);
+    this.resize.observe(this.board);
+    void this.open();
+  }
+
+  private async open(): Promise<void> {
+    this.busy = true;
+    await this.intro();
+    await this.pump();
+  }
+
+  // ---- O que cada jogo define ----
+
+  /** Quem precisa agir; null entre uma mão e outra. */
+  protected abstract waitingFor(view: View): Seat | null;
+  /** Animação de abertura, se a mesa abrir em um momento que tenha uma. */
+  protected abstract intro(): Promise<void>;
+  /** A visão mudou sem animação: descarta o que só valia para a anterior. */
+  protected abstract reset(): void;
+  /** Anima os eventos de uma ação; `this.view` já é a visão depois dela. */
+  protected abstract play(events: Event[]): Promise<void>;
+  /** Placar e linha de informação. */
+  protected abstract drawScore(): void;
+  /** Aviso, botões e resultado para a situação atual. */
+  protected abstract drawPrompt(): void;
+  /** Uma linha extra sob o nome de cada adversário. */
+  protected plateNote(_seat: Seat): string | null {
+    return null;
+  }
+  protected abstract tap(id: string): void;
+  protected drag(_id: string, _x: number | null): void {}
+  protected abstract place(geometry: Geometry): Placement[];
+
+  // ---- Vista pelo hub ----
+
+  close(): void {
+    this.closed = true;
+    this.unsubscribe();
+    this.resize.disconnect();
+  }
+
+  get seat(): Seat {
+    return this.view.seat;
+  }
+
+  abstract get isOver(): boolean;
+
+  sync(view: unknown): void {
+    this.queue = [];
+    this.enqueue({ events: [], view: view as View });
+  }
+
+  showError(message: string): void {
+    this.awaiting = false;
+    if (!this.busy) this.status.textContent = message;
+  }
+
+  setPlayers(port: TablePort<Event, View, Action>, online: readonly boolean[]): void {
+    this.port = port;
+    this.online = online;
+    this.drawPlates();
+  }
+
+  // ---- Fila de atualizações ----
+
+  private join(seat: Seat): void {
+    this.unsubscribe();
+    this.unsubscribe = this.port.subscribe(seat, (update) => this.enqueue(update));
+    this.jumpTo(this.port.viewFor(seat));
+  }
+
+  private jumpTo(view: View): void {
+    this.view = view;
+    this.selected = null;
+    this.awaiting = false;
+    this.concealed = this.port.hideHands && this.waitingFor(view) !== null;
+    this.reset();
+  }
+
+  protected send(action: Action): void {
+    if (this.busy || this.awaiting) return;
+    this.awaiting = true;
+    try {
+      this.port.send(this.view.seat, action);
+    } catch (error) {
+      if (!(error instanceof RuleError)) throw error;
+      this.showError(error.message);
+    }
+  }
+
+  private enqueue(update: SeatUpdate<Event, View>): void {
+    this.queue.push(update);
+    if (!this.busy) void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    this.busy = true;
+    while (this.queue.length > 0 && !this.closed) {
+      const skip = this.queue.length > MAX_BACKLOG;
+      const update = skip ? this.queue.at(-1)! : this.queue.shift()!;
+      if (skip) this.queue = [];
+      if (skip || update.events.length === 0) this.jumpTo(update.view);
+      else {
+        this.view = update.view;
+        this.awaiting = false;
+        this.selected = null;
+        this.status.textContent = '';
+        this.controls.replaceChildren();
+        await this.play(update.events);
+      }
+    }
+    if (this.closed) return;
+    this.busy = false;
+    const next = this.waitingFor(this.view);
+    // Um aparelho só: a mesa gira para quem tem a vez.
+    if (this.port.seat === null && next !== null && next !== this.view.seat) this.join(next);
+    this.refresh();
+  }
+
+  protected refresh(): void {
+    this.drawTable();
+    this.deck = null;
+    this.drawPrompt();
+    void this.layout();
+  }
+
+  protected drawTable(): void {
+    this.drawScore();
+    this.drawPlates();
+    this.controls.replaceChildren();
+  }
+
+  private drawPlates(): void {
+    const { seat: own, handCounts } = this.view;
+    this.plates.forEach((plate) => (plate.hidden = true));
+    for (let seat = 0; seat < handCounts.length; seat++) {
+      if (seat === own) continue;
+      const plate = this.plates[this.sideOf(seat) - 1]!;
+      const away = this.online[seat] === false;
+      const note = away ? 'desconectado' : this.plateNote(seat);
+      plate.hidden = false;
+      plate.textContent = this.name(seat);
+      plate.classList.toggle('away', away);
+      if (note) plate.append(h('small', {}, note));
+    }
+  }
+
+  protected name(seat: Seat): string {
+    return this.port.names[seat]!;
+  }
+
+  protected button(label: string, onclick: () => void, className = 'primary'): HTMLButtonElement {
+    return h('button', { className, type: 'button', onclick }, label);
+  }
+
+  protected revealButton(): HTMLButtonElement {
+    return this.button('Ver minhas cartas', () => {
+      this.concealed = false;
+      this.refresh();
+    });
+  }
+
+  // ---- Monte ----
+
+  protected async poseDeck(pose: DeckPose, ms: number): Promise<void> {
+    if (this.closed) return;
+    this.deck = pose;
+    await this.layout(ms);
+  }
+
+  /** Junta `size` cartas no centro e embaralha. */
+  protected async shuffleDeck(size: number): Promise<void> {
+    this.deckSize = size;
+    await this.poseDeck({ kind: 'stack' }, 450);
+    this.deckGathered();
+    for (let round = 0; round < 2; round++) {
+      await this.poseDeck({ kind: 'split' }, 240);
+      await this.poseDeck({ kind: 'riffle' }, 220);
+    }
+    await this.poseDeck({ kind: 'stack' }, 120);
+  }
+
+  /** As cartas da mão anterior já estão no monte. */
+  protected deckGathered(): void {}
+  /** De onde vem cada carta do monte ao ser juntado; a 0 é a de baixo. */
+  protected abstract deckOrigins(): readonly (string | undefined)[];
+
+  /** Distribui do topo do monte. A visão já tem as mãos; todas chegam viradas para baixo. */
+  protected async dealCards(packets: readonly { seat: Seat; count: number }[]): Promise<void> {
+    this.deck = null;
+    this.deal = new Map();
+    this.concealed = true;
+    const counts = this.view.handCounts.map(() => 0);
+    packets.forEach(({ seat, count }, packet) => {
+      for (let i = 0; i < count; i++) {
+        this.deal!.set(handKey(seat, counts[seat]!++), { index: this.deal!.size, packet });
+      }
+    });
+    await this.layout(300);
+    this.deal = null;
+    this.concealed = this.port.hideHands;
+  }
+
+  // ---- Posições ----
+
+  /** Lado da mesa visto por quem joga: 0 embaixo, 1 direita, 2 em cima, 3 esquerda. */
+  protected sideOf(seat: Seat): 0 | 1 | 2 | 3 {
+    const seats = this.view.handCounts.length;
+    const turn = (seat - this.view.seat + seats) % seats;
+    return ({ 2: [0, 2], 3: [0, 1, 3] }[seats]?.[turn] ?? turn) as 0 | 1 | 2 | 3;
+  }
+
+  protected async layout(ms = MOVE_MS): Promise<void> {
+    if (this.closed) return;
+    const geometry = this.measure();
+    if (!this.deck) return this.scene.render(this.place(geometry), ms);
+    const from = this.deckOrigins();
+    const pile = deckPlacements(this.deck, this.deckSize, geometry.center, geometry.cardWidth);
+    await this.scene.render(
+      pile.map((placement) => ({
+        ...placement,
+        from: from[Number(placement.key.slice(deckKey(0).length - 1))],
+      })),
+      ms,
+    );
+  }
+
+  private measure(): Geometry {
+    const { clientWidth: width, clientHeight: height } = this.board;
+    const cardWidth = Math.round(Math.min(width * 0.19, height * 0.115, 96));
+    const cardHeight = cardWidth * 1.4;
+    this.scene.setCardWidth(cardWidth);
+    this.board.style.setProperty('--hand-h', `${cardHeight * 1.2 + 16}px`);
+
+    const top = 96;
+    /** Em telas deitadas o aviso e o botão ficam em uma linha só (ver style.css). */
+    const promptHeight = height <= 480 ? 50 : 90;
+    const center: Point = {
+      x: width / 2,
+      y: (top + height - cardHeight * 1.2 - promptHeight) / 2 + 10,
+    };
+    const [right, across, left] = [this.plates[0]!, this.plates[1]!, this.plates[2]!];
+    right.style.top = left.style.top = `${center.y - cardWidth - 32}px`;
+    // Com pouca altura, o nome de quem está em frente vai para o lado das cartas dele.
+    const beside = height < 600;
+    across.classList.toggle('beside', beside);
+    across.style.left = `${width / 2 + (beside ? cardWidth + 8 : 0)}px`;
+    across.style.top = `${beside ? top : top + cardHeight * 0.45 + 6}px`;
+    return {
+      width,
+      height,
+      cardWidth,
+      cardHeight,
+      center,
+      sides: [
+        { x: width / 2, y: height - cardHeight / 2 - 16 },
+        { x: width - cardHeight * 0.2, y: center.y },
+        { x: width / 2, y: top + cardHeight * 0.2 },
+        { x: cardHeight * 0.2, y: center.y },
+      ],
+    };
+  }
+
+  /** Distância entre as cartas da mão de quem joga. */
+  protected handStep({ width, cardWidth }: Geometry, count: number): number {
+    return Math.min(cardWidth * 0.9, (width - cardWidth - 24) / Math.max(count - 1, 1));
+  }
+
+  /** As mãos de todos: a deste lugar em leque e aberta; as outras, fechadas ao redor da mesa. */
+  protected hands(geometry: Geometry, { hand, look, origin }: HandOptions): Placement[] {
+    const { cardWidth, cardHeight, sides } = geometry;
+    const placements: Placement[] = [];
+    this.view.handCounts.forEach((count, seat) => {
+      const side = this.sideOf(seat);
+      const base = sides[side];
+      const own = side === 0;
+      const vertical = side === 1 || side === 3;
+      const step = own ? this.handStep(geometry, count) : cardWidth * 0.16;
+      for (let i = 0; i < count; i++) {
+        const offset = i - (count - 1) / 2;
+        const card = own && !this.concealed ? hand[i]! : null;
+        const key = handKey(seat, i);
+        const dealt = this.deal?.get(key);
+        const { look: cardLook, raise = 0, x } = card ? look(card) : {};
+        placements.push({
+          key: card ?? key,
+          from: dealt
+            ? deckKey(this.deckSize - 1 - dealt.index)
+            : (origin?.(seat, i, card) ??
+              (card ? key : seat === this.shown.seat ? this.shown.cards[i] : undefined)),
+          card,
+          x: x ?? base.x + (vertical ? 0 : offset * step),
+          y:
+            base.y +
+            (vertical ? offset * step : 0) +
+            (own ? offset * offset * 0.5 : 0) -
+            raise * cardHeight,
+          rotation: vertical ? 90 : own ? offset * 1.2 : 0,
+          scale: own ? 1 : 0.5,
+          ...(card && { look: cardLook, tap: card }),
+          ...(dealt && { delay: dealt.index * 32 + dealt.packet * 90 }),
+        });
+      }
+      if (own && !this.concealed) this.shown = { seat, cards: [...hand] };
+    });
+    return placements;
+  }
+
+  protected pause(ms: number): Promise<void> {
+    return wait(ms);
+  }
+}

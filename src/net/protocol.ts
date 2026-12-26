@@ -1,4 +1,4 @@
-import type { SeatView } from '../core/match';
+import type { SeatView, Settings } from '../core/match';
 import type { Seat } from '../core/table';
 
 /** Caminho do WebSocket no aparelho que hospeda. */
@@ -14,9 +14,9 @@ export type ClientMessage =
   /** Sentar em um lugar vazio, ou assumir o de alguém desconectado. */
   | { t: 'sit'; seat: Seat; name: string }
   | { t: 'stand' }
-  /** Escolhe o jogo e o tamanho da mesa, antes de começar. */
-  | { t: 'setup'; game: string; seats: number }
-  | { t: 'start'; target: number }
+  /** Escolhe o jogo, o tamanho da mesa e as regras combinadas, antes de começar. */
+  | { t: 'setup'; game: string; seats: number; settings: Settings }
+  | { t: 'start' }
   | { t: 'action'; action: unknown }
   /** Encerra a partida e volta todos para a sala. */
   | { t: 'end' };
@@ -24,6 +24,7 @@ export type ClientMessage =
 export interface RoomInfo {
   playing: boolean;
   game: string;
+  settings: Settings;
   you: Seat | null;
   /** Um item por lugar da mesa; null se estiver vazio. */
   seats: ({ name: string; online: boolean } | null)[];

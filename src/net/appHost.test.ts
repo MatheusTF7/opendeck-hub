@@ -62,7 +62,7 @@ test('anfitrião e convidado jogam na mesma sala, e a partida sobrevive a fechar
     say(id, { t: 'hello', token: String(id).repeat(32) });
     say(id, { t: 'sit', seat: id, name: `C${id}` });
   }
-  me.link.send({ t: 'start', target: 21 });
+  me.link.send({ t: 'start' });
   say(3, { t: 'action', action: { type: 'cut', position: 5 } });
   await Promise.resolve();
   const mine = me.inbox.at(-1)!;

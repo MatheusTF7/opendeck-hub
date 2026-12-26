@@ -8,7 +8,7 @@ const counter: GameModule<null, { count: number }, string, number> = {
   setup: () => ({ count: 0 }),
   seatOptions: [2],
   partners: false,
-  defaultTarget: 1,
+  settings: [],
   configure: () => null,
   isOver: () => false,
   seatCount: () => 2,
