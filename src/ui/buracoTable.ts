@@ -45,7 +45,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   constructor(root: HTMLElement, port: TablePort<BuracoEvent, BuracoView, BuracoAction>) {
     super(root, port);
     this.board.append(this.tags);
-    preloadArt(buildDeck(RANKS));
+    preloadArt(buildDeck(RANKS, 1, true));
     this.start();
   }
 

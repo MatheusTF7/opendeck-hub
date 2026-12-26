@@ -1,25 +1,73 @@
 import { isJoker, rankOf, suitOf, type Card, type Rank, type Suit } from '../core/cards';
-import backUrl from '../assets/back-red-min.svg?url';
+import { readSaved, writeSaved } from '../net/storage';
 
-const files = import.meta.glob<string>('../assets/*-{espadas,copas,paus,ouros}.svg', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-});
+/** Todos os baralhos têm a mesma proporção e moldura: o recorte em style.css serve para todos. */
+const files = import.meta.glob<string>(
+  ['../assets/{classic-color,classic-ghost,modern-custom}/*.svg', '../assets/backs/*.svg', '!../assets/**/*-plain.svg'],
+  { eager: true, query: '?url', import: 'default' },
+);
 
-const SUIT_FILE: Record<Suit, string> = { S: 'espadas', H: 'copas', C: 'paus', D: 'ouros' };
-const RANK_FILE: Partial<Record<Rank, string>> = { A: '1', J: '11', Q: '12', K: '13' };
+export interface ArtOption {
+  id: string;
+  label: string;
+  credit: string;
+}
 
-export const BACK_URL = backUrl;
+const REVK = 'Adrian Kennard (RevK), me.uk/cards, domínio público (CC0)';
+const UNKNOWN = 'autor não identificado; se for seu, avise pelo repositório do projeto';
 
-export function artUrl(card: Card): string {
-  const rank = rankOf(card);
-  const url = files[`../assets/${RANK_FILE[rank] ?? rank}-${SUIT_FILE[suitOf(card)]}.svg`];
-  if (!url) throw new Error(`Sem arte para a carta ${card}`);
+/** O primeiro de cada lista é o padrão. Origem e licença: src/assets/README.md. */
+export const decks: readonly ArtOption[] = [
+  { id: 'classic-color', label: 'Clássico', credit: REVK },
+  { id: 'classic-ghost', label: 'Clássico claro', credit: REVK },
+  { id: 'modern-custom', label: 'Moderno', credit: UNKNOWN },
+];
+// Ficam de fora: back-red e back-blue (360 KB cada) e os -min, cuja estampa vira uma cor lisa no tamanho da mesa.
+export const backs: readonly ArtOption[] = [
+  { id: 'back-red-large', label: 'Vermelho', credit: REVK },
+  { id: 'back-black-large', label: 'Preto', credit: REVK },
+  { id: 'back-red-custom', label: 'Xadrez vermelho', credit: UNKNOWN },
+  { id: 'back-blue-custom', label: 'Xadrez azul', credit: UNKNOWN },
+];
+
+const pick = (options: readonly ArtOption[], id: string | null) =>
+  options.find((option) => option.id === id) ?? options[0]!;
+
+/** Vale só para este aparelho; os outros jogadores veem o baralho que escolheram. */
+let deck = pick(decks, readSaved('deck'));
+let back = pick(backs, readSaved('back'));
+
+export const currentDeck = () => deck;
+export const currentBack = () => back;
+export function chooseDeck(option: ArtOption): void {
+  deck = option;
+  writeSaved('deck', option.id);
+}
+export function chooseBack(option: ArtOption): void {
+  back = option;
+  writeSaved('back', option.id);
+}
+
+const SUIT_FILE: Record<Suit, string> = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };
+/** A dama é 11 e o valete, 12, em todas as pastas. */
+const RANK_FILE: Partial<Record<Rank, string>> = { A: '1', Q: '11', J: '12', K: '13' };
+
+function fileUrl(path: string): string {
+  const url = files[`../assets/${path}.svg`];
+  if (!url) throw new Error(`Falta a arte ${path}`);
   return url;
+}
+
+export const isRedJoker = (card: Card) => card.startsWith('X1');
+export const backUrl = (option = back) => fileUrl(`backs/${option.id}`);
+
+export function artUrl(card: Card, option = deck): string {
+  if (isJoker(card)) return fileUrl(`backs/joker-${isRedJoker(card) ? 'red' : 'black'}`);
+  const rank = rankOf(card);
+  return fileUrl(`${option.id}/${SUIT_FILE[suitOf(card)]}-${RANK_FILE[rank] ?? rank}`);
 }
 
 /** Baixa as artes antes do jogo, para nenhuma carta virar em branco. */
 export function preloadArt(cards: readonly Card[]): void {
-  for (const url of [backUrl, ...cards.filter((card) => !isJoker(card)).map(artUrl)]) new Image().src = url;
+  for (const url of new Set([backUrl(), ...cards.map((card) => artUrl(card))])) new Image().src = url;
 }

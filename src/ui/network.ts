@@ -5,6 +5,7 @@ import { savedName, saveName, type HostLink, type LinkHandlers } from '../net/cl
 import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
 import { findGame } from '../games';
 import { h } from './dom';
+import { deckPicker } from './deckPicker';
 import { describeChoice, gamePicker, seatGroups } from './gamePicker';
 import type { AnyPort, GameTable } from './table';
 import { tableOf } from './tables';
@@ -218,6 +219,7 @@ class Lobby {
       this.seats,
       this.message,
       this.start,
+      deckPicker(),
       this.invite,
     );
   }

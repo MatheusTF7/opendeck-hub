@@ -1,5 +1,5 @@
 import { isJoker, rankOf, suitOf, type Card, type Rank, type Suit } from '../core/cards';
-import { artUrl, BACK_URL } from './cardArt';
+import { artUrl, backUrl, isRedJoker } from './cardArt';
 import { h, wait } from './dom';
 
 // \uFE0E força o símbolo como texto; sem ele, alguns celulares mostram emoji.
@@ -150,7 +150,7 @@ class CardElement {
   private readonly flipper = h(
     'span',
     { className: 'flipper' },
-    h('span', { className: 'side back' }, picture(BACK_URL)),
+    h('span', { className: 'side back' }, picture(backUrl())),
   );
   readonly element = h('button', { className: 'card', type: 'button' }, this.flipper);
   private card: Card | null = null;
@@ -199,9 +199,9 @@ function createFront(card: Card): HTMLElement {
   if (isJoker(card)) {
     return h(
       'span',
-      { className: 'side front joker' },
+      { className: `side front ${isRedJoker(card) ? 'red' : 'black'}` },
       h('span', { className: 'index' }, h('b', {}, '★\uFE0E')),
-      h('span', { className: 'word' }, 'CORINGA'),
+      h('span', { className: 'art' }, picture(artUrl(card))),
     );
   }
   const suit = suitOf(card);

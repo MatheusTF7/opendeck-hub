@@ -23,7 +23,7 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
 - `android`: app que hospeda a sala. A `Room` roda na página do app (`src/net/appHost.ts`); o plugin nativo `LanHost` só cuida da rede, com um servidor HTTP e WebSocket próprio (`LocalServer.java`).
-- `src/assets`: artes das cartas em SVG (`<número>-<naipe>.svg`; 1 = ás, 11 = valete, 12 = dama, 13 = rei).
+- `src/assets`: artes das cartas, uma pasta por baralho. Cada jogador escolhe o seu, só no próprio aparelho (`cardArt.ts`, `deckPicker.ts`). Origem, licença e como incluir outro: [src/assets/README.md](src/assets/README.md).
 
 A cena recebe a posição final de cada carta e anima a diferença. Cada carta mantém o mesmo elemento a partida toda: `Placement.from` diz qual carta vira qual (do monte para a mão, da mesa para as vazas).
 

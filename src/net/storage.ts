@@ -1,6 +1,6 @@
 /** `perfil` na URL separa jogadores no mesmo navegador, para testar com várias abas. */
-const profile = new URLSearchParams(location.search).get('perfil') ?? '';
-const fullKey = (key: string) => `opendeck:${key}:${profile}`;
+const fullKey = (key: string) =>
+  `opendeck:${key}:${new URLSearchParams(location.search).get('perfil') ?? ''}`;
 
 export function readSaved(key: string): string | null {
   try {

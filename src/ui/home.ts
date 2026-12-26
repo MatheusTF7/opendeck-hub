@@ -1,6 +1,7 @@
 import { CODE_LENGTH, CODE_PATTERN } from '../net/signalProtocol';
 import { findGame } from '../games';
 import { h } from './dom';
+import { deckPicker } from './deckPicker';
 import { firstChoice, gamePicker, seatGroups } from './gamePicker';
 import { loadSession, newSession, type Session } from './session';
 import { tableOf } from './tables';
@@ -92,6 +93,7 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
     network,
     ...(onCode ? [codeForm(onCode)] : []),
     hint,
+    deckPicker(),
     h('h2', {}, 'Em um aparelho só'),
   );
   const saved = loadSession();

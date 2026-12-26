@@ -4,4 +4,4 @@ dist-web/
 .wrangler/
 *.log
 .claude/settings.local.json
-./card-games-hub-vue3
+card-games-hub-vue3/
