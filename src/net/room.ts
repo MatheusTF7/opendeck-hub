@@ -1,17 +1,9 @@
-import { Match, RuleError } from '../core/match';
+import { Match, RuleError, type AnyGame, type AnyMatch } from '../core/match';
 import { randomSeed } from '../core/rng';
 import type { Seat } from '../core/table';
-import {
-  defaultConfig,
-  tressete,
-  type TresseteConfig,
-  type TresseteEvent,
-  type TresseteState,
-  type TresseteView,
-} from '../games/tressete/rules';
+import { findGame, games, restoreMatch } from '../games';
 import { SILENCE_MS, type HostMessage } from './protocol';
 
-const SEATS = 4;
 const NAME_LENGTH = 12;
 
 /** Um aparelho conectado, seja qual for o transporte (WebSocket hoje, Bluetooth depois). */
@@ -26,7 +18,8 @@ interface Player {
 }
 
 interface SavedRoom {
-  version: 1;
+  version: 2;
+  game: string;
   seats: (Player | null)[];
   match: string | null;
 }
@@ -37,6 +30,7 @@ interface RoomOptions {
   onSave?: (saved: string) => void;
   joinUrls?: () => string[];
   now?: () => number;
+  games?: readonly AnyGame[];
 }
 
 /**
@@ -44,8 +38,10 @@ interface RoomOptions {
  * Roda só no host e não depende de Node nem de navegador.
  */
 export class Room {
-  private seats: (Player | null)[] = Array.from({ length: SEATS }, () => null);
-  private match: Match<TresseteConfig, TresseteState, TresseteEvent, TresseteView> | null = null;
+  private readonly games: readonly AnyGame[];
+  private game: AnyGame;
+  private seats: (Player | null)[];
+  private match: AnyMatch | null = null;
   private readonly peers = new Map<Connection, { token: string | null; lastSeen: number }>();
   private readonly now: () => number;
   private lastCheck: number;
@@ -53,6 +49,9 @@ export class Room {
   constructor(private readonly options: RoomOptions = {}) {
     this.now = options.now ?? Date.now;
     this.lastCheck = this.now();
+    this.games = options.games ?? games;
+    this.game = this.games[0]!;
+    this.seats = emptySeats(this.game.seatOptions.at(-1)!);
     if (options.saved) this.restore(options.saved);
   }
 
@@ -135,6 +134,9 @@ export class Room {
         this.seats[this.seatOf(token)] = null;
         this.changed();
         return;
+      case 'setup':
+        this.setup(token, message.game, message.seats);
+        return;
       case 'start':
         this.start(token, message.target);
         return;
@@ -166,6 +168,27 @@ export class Room {
     this.changed();
   }
 
+  private setup(token: string, id: unknown, count: unknown): void {
+    this.seatOf(token);
+    if (this.match) throw new RuleError('A partida já começou');
+    const game = findGame(id, this.games);
+    if (!game) throw new RuleError('Jogo desconhecido');
+    if (typeof count !== 'number' || !game.seatOptions.includes(count)) {
+      throw new RuleError('Número de jogadores inválido');
+    }
+    // Cada um fica onde está; só quem perdeu o lugar vai para um vazio.
+    const seats = [...this.seats.slice(0, count), ...emptySeats(count - this.seats.length)];
+    for (const player of this.seats.slice(count)) {
+      if (!player) continue;
+      const free = seats.indexOf(null);
+      if (free < 0) throw new RuleError('Há mais gente sentada do que lugares nessa mesa');
+      seats[free] = player;
+    }
+    this.game = game;
+    this.seats = seats;
+    this.changed();
+  }
+
   private start(token: string, target: unknown): void {
     this.seatOf(token);
     if (this.match) throw new RuleError('A partida já começou');
@@ -173,16 +196,16 @@ export class Room {
     if (typeof target !== 'number' || !Number.isInteger(target) || target < 1 || target > 99) {
       throw new RuleError('Pontuação inválida');
     }
-    this.host(Match.create(tressete, { ...defaultConfig, target }, randomSeed()));
+    this.host(Match.create(this.game, this.game.configure({ seats: this.seats.length, target }), randomSeed()));
     this.changed();
     for (const [connection, peer] of this.peers) this.sync(connection, peer.token);
   }
 
   // ---- Estado ----
 
-  private host(match: NonNullable<Room['match']>): void {
+  private host(match: AnyMatch): void {
     this.match = match;
-    for (let seat = 0; seat < SEATS; seat++) {
+    for (let seat = 0; seat < match.seatCount; seat++) {
       match.subscribe(seat, ({ events, view }) =>
         this.connectionAt(seat)?.send({ t: 'update', events, view }),
       );
@@ -224,14 +247,15 @@ export class Room {
       const seat = this.seats.findIndex((player) => player?.token === token);
       connection.send({
         t: 'room',
-        room: { playing: this.match !== null, you: seat < 0 ? null : seat, seats, joinUrls },
+        room: { playing: this.match !== null, game: this.game.id, you: seat < 0 ? null : seat, seats, joinUrls },
       });
     }
   }
 
   private save(): void {
     const saved: SavedRoom = {
-      version: 1,
+      version: 2,
+      game: this.game.id,
       seats: this.seats,
       match: this.match?.serialize() ?? null,
     };
@@ -241,8 +265,10 @@ export class Room {
   private restore(saved: string): void {
     try {
       const data = JSON.parse(saved) as SavedRoom;
-      if (data.version !== 1 || data.seats.length !== SEATS) return;
-      const match = data.match === null ? null : Match.restore(tressete, data.match);
+      const game = findGame(data.game, this.games);
+      if (data.version !== 2 || !game?.seatOptions.includes(data.seats.length)) return;
+      const match = data.match === null ? null : restoreMatch(data.match, this.games);
+      this.game = game;
       this.seats = data.seats;
       if (match) this.host(match);
     } catch {
@@ -250,6 +276,8 @@ export class Room {
     }
   }
 }
+
+const emptySeats = (count: number): null[] => Array.from({ length: Math.max(count, 0) }, () => null);
 
 function cleanName(name: unknown): string {
   if (typeof name !== 'string') return '';

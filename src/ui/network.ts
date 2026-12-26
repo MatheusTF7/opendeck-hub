@@ -1,15 +1,16 @@
 import { renderSVG } from 'uqr';
-import { RuleError, type SeatUpdate } from '../core/match';
+import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import type { Seat } from '../core/table';
 import { savedName, saveName, type HostLink, type LinkHandlers } from '../net/client';
 import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
-import type { TresseteEvent, TresseteView } from '../games/tressete/rules';
+import { findGame } from '../games';
 import { h } from './dom';
-import type { TablePort } from './session';
-import { TresseteTable } from './tresseteTable';
+import { gamePicker, seatGroups } from './gamePicker';
+import type { AnyPort, GameTable } from './table';
+import { tableOf } from './tables';
 import { keepScreenOn } from './wakeLock';
 
-type Listener = (update: SeatUpdate<TresseteEvent, TresseteView>) => void;
+type Listener = (update: SeatUpdate<unknown, SeatView>) => void;
 
 interface NetworkOptions {
   connect(handlers: LinkHandlers): HostLink;
@@ -26,8 +27,10 @@ export class NetworkGame {
   private readonly letScreenSleep = keepScreenOn();
   private client: HostLink;
   private room: RoomInfo | null = null;
-  private view: TresseteView | null = null;
-  private table: TresseteTable | null = null;
+  private view: SeatView | null = null;
+  private table: GameTable | null = null;
+  /** Jogo e tamanho da mesa aberta. */
+  private tableKind = '';
   private listener: Listener | null = null;
 
   constructor(
@@ -69,8 +72,10 @@ export class NetworkGame {
         return;
       case 'sync':
         this.view = message.view;
-        // Um lugar novo muda toda a perspectiva: refaz a mesa.
-        if (this.table && this.table.seat !== message.view.seat) this.closeTable();
+        // Outro lugar, jogo ou número de jogadores: refaz a mesa.
+        if (this.table?.seat !== message.view.seat || this.tableKind !== this.roomKind()) {
+          this.closeTable();
+        }
         if (this.table) this.table.sync(message.view);
         else this.openTable();
         return;
@@ -93,7 +98,11 @@ export class NetworkGame {
 
   // ---- Mesa ----
 
-  private port(): TablePort {
+  private roomKind(): string {
+    return `${this.room?.game}/${this.room?.seats.length}`;
+  }
+
+  private port(): AnyPort {
     return {
       seat: this.view!.seat,
       names: this.room!.seats.map((player, seat) => player?.name ?? `Jogador ${seat + 1}`),
@@ -116,7 +125,8 @@ export class NetworkGame {
 
   private openTable(): void {
     if (!this.room) return;
-    this.table = new TresseteTable(this.root, this.port());
+    this.tableKind = this.roomKind();
+    this.table = tableOf(this.room.game).open(this.root, this.port());
     this.updateTable(this.room);
   }
 
@@ -180,6 +190,11 @@ class Lobby {
   private readonly target = h('input', {
     type: 'number', name: 'target', min: '1', max: '99', value: '21', inputMode: 'numeric',
   });
+  private readonly game = h('div', { className: 'picker' });
+  private gameKey = '';
+  /** O jogo a que a pontuação digitada se refere. */
+  private targetGame = '';
+  private room: RoomInfo | null = null;
   private readonly seats = h('div', { className: 'pairs' });
   private readonly message = h('p', { className: 'message', role: 'status' }, 'Conectando…');
   private readonly start = h('button', { className: 'primary', type: 'button' }, 'Começar partida');
@@ -205,6 +220,7 @@ class Lobby {
         h('button', { className: 'exit', type: 'button', onclick: onBack }, hosting ? 'Fechar sala' : 'Sair'),
       ),
       h('label', { className: 'field' }, 'Seu nome', this.name),
+      this.game,
       this.seats,
       this.message,
       this.targetRow,
@@ -214,14 +230,40 @@ class Lobby {
   }
 
   showError(message: string): void {
+    // A opção recusada volta para a que vale na sala.
+    this.gameKey = '';
+    if (this.room) this.drawGame(this.room);
     this.message.textContent = message;
+  }
+
+  /** Quem está sentado escolhe o jogo; os outros só veem qual é. */
+  private drawGame({ game: id, seats, you, playing }: RoomInfo): void {
+    const canChoose = you !== null && !playing;
+    const key = [id, seats.length, canChoose].join();
+    if (key === this.gameKey) return;
+    const game = findGame(id)!;
+    if (this.targetGame !== id) this.target.valueAsNumber = game.defaultTarget;
+    this.targetGame = id;
+    this.gameKey = key;
+    this.game.replaceChildren(
+      ...(canChoose
+        ? gamePicker({ game: id, seats: seats.length }, (choice) => this.trySend({ t: 'setup', ...choice }))
+        : [h('p', {}, `Jogo: ${game.name}`)]),
+    );
   }
 
   update(room: RoomInfo): void {
     const { seats, you, playing } = room;
-    const pair = (title: string, a: Seat, b: Seat) =>
-      h('fieldset', {}, h('legend', {}, title), ...[a, b].map((seat) => this.seat(room, seat)));
-    this.seats.replaceChildren(pair('Dupla 1', 0, 2), pair('Dupla 2', 1, 3));
+    const game = findGame(room.game)!;
+    this.room = room;
+    this.drawGame(room);
+    const groups = seatGroups(game, seats.length);
+    this.seats.replaceChildren(
+      ...groups.map((group) =>
+        h('fieldset', {}, h('legend', {}, group.title), ...group.seats.map((seat) => this.seat(room, seat))),
+      ),
+    );
+    this.seats.classList.toggle('single', groups.length === 1);
 
     const missing = seats.filter((player) => !player).length;
     this.start.hidden = this.targetRow.hidden = playing || you === null;
@@ -229,7 +271,8 @@ class Lobby {
     if (playing && you === null) {
       this.message.textContent = 'Partida em andamento. Você pode assumir o lugar de quem caiu.';
     } else if (you === null) {
-      this.message.textContent = 'Escolha um lugar. Parceiros ficam frente a frente.';
+      this.message.textContent =
+        groups.length > 1 ? 'Escolha um lugar. Parceiros ficam frente a frente.' : 'Escolha um lugar.';
     } else if (missing > 0) {
       this.message.textContent = missing === 1 ? 'Falta 1 jogador.' : `Faltam ${missing} jogadores.`;
     } else {

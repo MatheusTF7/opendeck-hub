@@ -6,6 +6,8 @@
   "send_metrics": false,
   // O site; só /signal/* passa pelo código do serviço.
   "assets": { "directory": "./dist-web", "run_worker_first": ["/signal/*"] },
+  // O GitHub Pages: só a origem, sem o caminho do repositório.
+  "vars": { "ALLOWED_ORIGINS": "https://matheustf7.github.io" },
   "durable_objects": { "bindings": [{ "name": "MEETINGS", "class_name": "MeetingPoint" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MeetingPoint"] }]
 }

@@ -218,6 +218,10 @@ function sortHand(hand: readonly Card[], ranks: readonly Rank[]): Card[] {
 export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, TresseteView> = {
   id: 'tressete',
   name: 'Tressete',
+  seatOptions: [SEATS],
+  partners: true,
+  defaultTarget: defaultConfig.target,
+  configure: ({ target }) => ({ ...defaultConfig, target }),
 
   setup(config, rng) {
     const state: TresseteState = {
@@ -241,6 +245,7 @@ export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, 
   },
 
   seatCount: () => SEATS,
+  isOver: (state) => state.phase === 'gameOver',
 
   apply(draft, seat, action) {
     const { type, position, card } = (action ?? {}) as Record<string, unknown>;

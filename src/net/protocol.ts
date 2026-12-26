@@ -1,5 +1,5 @@
+import type { SeatView } from '../core/match';
 import type { Seat } from '../core/table';
-import type { TresseteEvent, TresseteView } from '../games/tressete/rules';
 
 /** Caminho do WebSocket no aparelho que hospeda. */
 export const PLAY_PATH = '/play';
@@ -14,6 +14,8 @@ export type ClientMessage =
   /** Sentar em um lugar vazio, ou assumir o de alguém desconectado. */
   | { t: 'sit'; seat: Seat; name: string }
   | { t: 'stand' }
+  /** Escolhe o jogo e o tamanho da mesa, antes de começar. */
+  | { t: 'setup'; game: string; seats: number }
   | { t: 'start'; target: number }
   | { t: 'action'; action: unknown }
   /** Encerra a partida e volta todos para a sala. */
@@ -21,7 +23,9 @@ export type ClientMessage =
 
 export interface RoomInfo {
   playing: boolean;
+  game: string;
   you: Seat | null;
+  /** Um item por lugar da mesa; null se estiver vazio. */
   seats: ({ name: string; online: boolean } | null)[];
   /** Endereços para os outros entrarem; vazio se o host só atende o próprio aparelho. */
   joinUrls: string[];
@@ -31,8 +35,8 @@ export type HostMessage =
   | { t: 'pong' }
   | { t: 'room'; room: RoomInfo }
   /** Estado completo: início da partida ou reconexão. */
-  | { t: 'sync'; view: TresseteView }
-  | { t: 'update'; events: TresseteEvent[]; view: TresseteView }
+  | { t: 'sync'; view: SeatView }
+  | { t: 'update'; events: unknown[]; view: SeatView }
   | { t: 'error'; message: string }
   /** O mesmo jogador abriu o jogo em outro lugar. */
   | { t: 'replaced' };

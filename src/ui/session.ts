@@ -1,51 +1,27 @@
-import { Match, type SeatUpdate } from '../core/match';
+import { Match, type AnyMatch } from '../core/match';
 import { randomSeed } from '../core/rng';
-import type { Seat } from '../core/table';
-import {
-  defaultConfig,
-  tressete,
-  type TresseteAction,
-  type TresseteConfig,
-  type TresseteEvent,
-  type TresseteState,
-  type TresseteView,
-} from '../games/tressete/rules';
-
-type TresseteMatch = Match<TresseteConfig, TresseteState, TresseteEvent, TresseteView>;
-
-/** De onde a mesa recebe a partida: deste aparelho ou de um host na rede. */
-export interface TablePort {
-  /** Lugar de quem usa este aparelho; null se ele passa de mão em mão. */
-  readonly seat: Seat | null;
-  readonly names: readonly string[];
-  readonly hideHands: boolean;
-  readonly finishLabel: string;
-  viewFor(seat: Seat): TresseteView;
-  subscribe(
-    seat: Seat,
-    listener: (update: SeatUpdate<TresseteEvent, TresseteView>) => void,
-  ): () => void;
-  /** Lança RuleError se já for possível saber que a ação não vale. */
-  send(seat: Seat, action: TresseteAction): void;
-  /** O jogador tocou em "Sair". */
-  onExit(): void;
-  /** O jogador fechou o resultado final. */
-  onFinish(): void;
-}
+import { findGame, restoreMatch } from '../games';
+import type { GameChoice } from './gamePicker';
+import type { AnyPort } from './table';
 
 /** Partida local: todos jogam no mesmo aparelho. */
 export interface Session {
   names: string[];
   /** Esconde a mão entre um jogador e outro. */
   hideHands: boolean;
-  match: TresseteMatch;
+  match: AnyMatch;
 }
 
-const STORAGE_KEY = 'opendeck:tressete:v1';
+const STORAGE_KEY = 'opendeck:local';
 
-export function newSession(names: string[], hideHands: boolean, target: number): Session {
-  const match = Match.create(tressete, { ...defaultConfig, target }, randomSeed());
-  return { names, hideHands, match };
+export function newSession(
+  { game: id, seats }: GameChoice,
+  names: string[],
+  hideHands: boolean,
+  target: number,
+): Session {
+  const game = findGame(id)!;
+  return { names, hideHands, match: Match.create(game, game.configure({ seats, target }), randomSeed()) };
 }
 
 function saveSession({ names, hideHands, match }: Session): void {
@@ -59,7 +35,7 @@ function saveSession({ names, hideHands, match }: Session): void {
   }
 }
 
-export function localPort(session: Session, onExit: () => void): TablePort {
+export function localPort(session: Session, onExit: () => void): AnyPort {
   const { names, hideHands, match } = session;
   saveSession(session);
   return {
@@ -71,7 +47,7 @@ export function localPort(session: Session, onExit: () => void): TablePort {
     subscribe: (seat, listener) => match.subscribe(seat, listener),
     send(seat, action) {
       match.dispatch(seat, action);
-      if (match.viewFor(seat).phase === 'gameOver') clearSession();
+      if (match.isOver) clearSession();
       else saveSession(session);
     },
     onExit,
@@ -84,7 +60,7 @@ export function loadSession(): Session | null {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return null;
     const { names, hideHands, match } = JSON.parse(saved);
-    return { names, hideHands, match: Match.restore(tressete, match) };
+    return { names, hideHands, match: restoreMatch(match) };
   } catch {
     clearSession();
     return null;

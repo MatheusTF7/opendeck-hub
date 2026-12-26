@@ -11,7 +11,11 @@ const CONNECT_MS = 15_000;
 const WAITING_MS = 60_000;
 const WAITING = 'Esperando o anfitrião abrir a sala…';
 
-export const signalUrl = (code: string) => webSocketUrl(SIGNAL_PATH + code);
+/** Endereço do serviço quando ele não está junto do site, como no GitHub Pages. */
+const SIGNAL_ORIGIN = import.meta.env.VITE_SIGNAL_URL?.replace(/^http/, 'ws').replace(/\/+$/, '');
+
+export const signalUrl = (code: string) =>
+  SIGNAL_ORIGIN ? SIGNAL_ORIGIN + SIGNAL_PATH + code : webSocketUrl(SIGNAL_PATH + code);
 
 /** Uma ponta da ligação direta, já com a troca de mensagens de apresentação em ordem. */
 class Call {

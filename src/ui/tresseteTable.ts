@@ -13,7 +13,7 @@ import { preloadArt } from './cardArt';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { CardScene, MOVE_MS, SUIT_NAME, SUIT_SYMBOL, type Placement, type Point } from './scene';
-import type { TablePort } from './session';
+import type { GameTable, TablePort } from './table';
 
 const SEATS = 4;
 const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
@@ -21,6 +21,7 @@ const wonKey = (team: Team, index: number) => `won-${team}-${index}`;
 const THIRDS = ['', ' e ⅓', ' e ⅔'];
 
 type Update = SeatUpdate<TresseteEvent, TresseteView>;
+type Port = TablePort<TresseteEvent, TresseteView, TresseteAction>;
 
 /** Com mais atualizações que isto na fila, a mesa pula para o estado atual em vez de animar tudo. */
 const MAX_BACKLOG = 3;
@@ -29,7 +30,7 @@ const MAX_BACKLOG = 3;
  * Mesa do tressete. Em rede, a visão é sempre a do lugar deste aparelho;
  * com um aparelho só, ela gira para quem tem a vez.
  */
-export class TresseteTable {
+export class TresseteTable implements GameTable {
   private readonly scene = new CardScene((card) => this.tapCard(card));
   private readonly scoreBar = h('div', { className: 'score' });
   private readonly info = h('div', { className: 'info' });
@@ -69,7 +70,7 @@ export class TresseteTable {
 
   constructor(
     root: HTMLElement,
-    private port: TablePort,
+    private port: Port,
   ) {
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
     this.prompt.append(this.status, this.controls);
@@ -127,7 +128,7 @@ export class TresseteTable {
   }
 
   /** Nomes e presença mudam durante a partida, quando alguém cai ou assume um lugar. */
-  setPlayers(port: TablePort, online: readonly boolean[]): void {
+  setPlayers(port: Port, online: readonly boolean[]): void {
     this.port = port;
     this.online = online;
     this.drawPlates();

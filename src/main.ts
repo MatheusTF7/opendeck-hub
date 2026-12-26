@@ -9,7 +9,7 @@ import { ownCode, roomHash, WebHost } from './net/webHost';
 import { renderHome } from './ui/home';
 import { NetworkGame } from './ui/network';
 import { localPort, type Session } from './ui/session';
-import { TresseteTable } from './ui/tresseteTable';
+import { tableOf } from './ui/tables';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 /** Site publicado: as salas são hospedadas pelo navegador de um dos jogadores. */
@@ -28,7 +28,7 @@ function showHome(): void {
 }
 
 function showTable(session: Session): void {
-  const table = new TresseteTable(
+  const table = tableOf(session.match.gameId).open(
     root,
     localPort(session, () => {
       table.close();

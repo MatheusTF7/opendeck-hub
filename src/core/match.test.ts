@@ -6,6 +6,11 @@ const counter: GameModule<null, { count: number }, string, number> = {
   id: 'counter',
   name: 'Contador',
   setup: () => ({ count: 0 }),
+  seatOptions: [2],
+  partners: false,
+  defaultTarget: 1,
+  configure: () => null,
+  isOver: () => false,
   seatCount: () => 2,
   apply(draft) {
     draft.count += 1;

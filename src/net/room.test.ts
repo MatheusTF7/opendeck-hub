@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
+import type { AnyGame } from '../core/match';
 import type { Seat } from '../core/table';
-import type { TresseteView } from '../games/tressete/rules';
+import { tressete, type TresseteView } from '../games/tressete/rules';
 import type { HostMessage, RoomInfo } from './protocol';
 import { Room, type Connection } from './room';
 
@@ -30,7 +31,7 @@ class Phone implements Connection {
     return this.inbox.filter((message) => message.t === 'room').at(-1)!.room;
   }
   get view(): TresseteView {
-    return this.inbox.filter((m) => m.t === 'sync' || m.t === 'update').at(-1)!.view;
+    return this.inbox.filter((m) => m.t === 'sync' || m.t === 'update').at(-1)!.view as TresseteView;
   }
   get error(): string | undefined {
     const last = this.inbox.at(-1);
@@ -173,5 +174,75 @@ describe('partida', () => {
     start();
     phones[3]!.say({ t: 'end' });
     expect(phones[0]!.info).toMatchObject({ playing: false, you: 0 });
+  });
+});
+
+/** Jogo mínimo de 2 a 4 lugares: cada um passa a vez para o seguinte. */
+const passing: AnyGame = {
+  id: 'passar',
+  name: 'Passar',
+  seatOptions: [2, 3, 4],
+  partners: false,
+  defaultTarget: 5,
+  configure: (options) => options,
+  setup: ({ seats, target }) => ({ seats, target, turn: 0 }),
+  seatCount: (state) => state.seats,
+  isOver: () => false,
+  apply(draft) {
+    draft.turn = (draft.turn + 1) % draft.seats;
+    return ['passou'];
+  },
+  viewFor: (state, seat) => ({ ...state, seat }),
+  eventFor: (event) => event,
+};
+
+describe('escolha do jogo', () => {
+  const games = [tressete, passing];
+  const setup = (phone: Phone, game: unknown, seats: unknown) => phone.say({ t: 'setup', game, seats });
+
+  beforeEach(() => {
+    room = new Room({ games, onSave: (data) => (saved = data) });
+    phones = [0, 1, 2, 3].map((n) => new Phone(room, token(n)));
+  });
+
+  test.each([2, 3, 4])('joga e retoma com %i lugares', (count) => {
+    phones[0]!.sit(0);
+    setup(phones[0]!, 'passar', count);
+    for (let seat = 1; seat < count; seat++) phones[seat]!.sit(seat);
+    expect(phones[3]!.info).toMatchObject({ game: 'passar', playing: false });
+    expect(phones[3]!.info.seats).toHaveLength(count);
+    phones[0]!.say({ t: 'start', target: 7 });
+    phones[0]!.say({ t: 'action', action: {} });
+    const last = phones[count - 1]!;
+    expect(last.view).toMatchObject({ seat: count - 1, seats: count, target: 7, turn: 1 });
+    setup(phones[0]!, 'tressete', 4);
+    expect(phones[0]!.error).toBe('A partida já começou');
+
+    const back = new Phone(new Room({ games, saved }), token(count - 1));
+    expect(back.info).toMatchObject({ game: 'passar', playing: true, you: count - 1 });
+    expect(back.view).toEqual(last.view);
+  });
+
+  test('ao diminuir a mesa, quem perdeu o lugar vai para um vazio', () => {
+    phones[0]!.sit(0);
+    phones[3]!.sit(3);
+    setup(phones[0]!, 'passar', 2);
+    expect(phones[3]!.info).toMatchObject({ you: 1 });
+    expect(phones[3]!.info.seats.map((player) => player?.name)).toEqual(['J0', 'J3']);
+  });
+
+  test('não deixa ninguém de pé, nem aceita jogo ou mesa que não existe', () => {
+    for (const seat of [0, 1, 2]) phones[seat]!.sit(seat);
+    setup(phones[0]!, 'passar', 2);
+    expect(phones[0]!.error).toContain('mais gente sentada');
+    setup(phones[0]!, 'xadrez', 2);
+    expect(phones[0]!.error).toBe('Jogo desconhecido');
+    for (const seats of [1, 5, '2', null, 2.5]) {
+      setup(phones[0]!, 'passar', seats);
+      expect(phones[0]!.error).toBe('Número de jogadores inválido');
+    }
+    setup(phones[3]!, 'passar', 4);
+    expect(phones[3]!.error).toBe('Escolha um lugar primeiro');
+    expect(phones[0]!.info).toMatchObject({ game: 'tressete' });
   });
 });

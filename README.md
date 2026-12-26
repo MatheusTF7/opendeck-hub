@@ -7,7 +7,7 @@ npm install
 npm run dev       # desenvolvimento
 npm run dev:lan   # desenvolvimento, acessível por outros aparelhos na mesma rede
 npm run web       # o site completo no PC, com salas hospedadas pelo navegador (porta 5190)
-npm run deploy    # publica o site na Cloudflare
+npm run deploy    # publica o serviço de apresentação na Cloudflare
 npm run host      # hospeda partidas em rede pelo PC (porta 5180)
 npm test
 npm run android   # gera o APK de teste do app Android
@@ -17,8 +17,8 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 ## Organização
 
 - `src/core`: cartas, embaralhamento, vazas e `Match`, a partida autoritativa. Não conhece tela nem rede.
-- `src/games`: um módulo por jogo, implementando `GameModule`.
-- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `TresseteTable` é a mesa do tressete.
+- `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `TresseteTable` é a mesa do tressete, e `tables.ts` liga cada jogo à sua mesa.
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
@@ -28,6 +28,14 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 A cena recebe a posição final de cada carta e anima a diferença. Cada carta mantém o mesmo elemento a partida toda: `Placement.from` diz qual carta vira qual (do monte para a mão, da mesa para as vazas).
 
 Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), então as cartas dos outros nunca saem do host.
+
+## Incluir um jogo
+
+1. Escreva as regras em `src/games/<jogo>/rules.ts`, como um `GameModule`. `seatOptions` diz quantos podem jogar, e `partners`, se há duplas.
+2. Inclua o módulo na lista de `src/games/index.ts`.
+3. Crie a mesa, implementando `GameTable`, e registre em `src/ui/tables.ts`.
+
+A sala, a tela inicial, a reconexão e a partida salva funcionam sem mudanças.
 
 ## Jogar pelo site
 
@@ -43,7 +51,15 @@ Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
 
 Para testar no PC: `npm run web` e abra `http://localhost:5190`. Com várias abas, dê um perfil a cada uma: `http://localhost:5190/?perfil=2#sala=CÓDIGO`. Para chamar celulares, abra a sala pelo IP do PC (`http://<ip>:5190`), senão o QR code aponta para `localhost`.
 
-Para publicar: crie uma conta na Cloudflare, rode `npx wrangler login` e depois `npm run deploy`.
+### Publicar
+
+O site fica no GitHub Pages e o serviço de apresentação na Cloudflare, porque o Pages só entrega arquivos.
+
+1. Serviço: crie uma conta na Cloudflare, rode `npx wrangler login` e `npm run deploy`. Anote o endereço `https://….workers.dev`. Repita o `deploy` só quando `signal/` mudar.
+2. No GitHub, em **Settings > Secrets and variables > Actions > Variables**, crie `SIGNAL_URL` com esse endereço.
+3. Em **Settings > Pages > Source**, escolha **GitHub Actions**. Cada push na `main` publica o site (`.github/workflows/pages.yml`).
+
+Se o endereço do site mudar, atualize `ALLOWED_ORIGINS` em `wrangler.jsonc`.
 
 ## App Android
 
@@ -84,5 +100,6 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 - [x] Partida em LAN, com o PC como host provisório e reconexão
 - [x] Site: um navegador hospeda a sala (falta testar em celulares e publicar)
 - [ ] App Android como host (pausado; falta testar em um celular)
+- [x] Hub: escolha de jogo e mesas de 2 a 4 jogadores
 - [ ] Segundo jogo
 - [ ] Bluetooth, se fizer falta

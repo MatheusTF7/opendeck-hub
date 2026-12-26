@@ -1,6 +1,19 @@
 import type { RngState } from './rng';
 import type { Seat } from './table';
 
+/** O que se escolhe antes de qualquer partida. */
+export interface TableOptions {
+  /** Um dos `seatOptions` do jogo. */
+  seats: number;
+  /** Pontos para vencer. */
+  target: number;
+}
+
+/** O mínimo que toda visão tem. O resto só interessa à mesa do próprio jogo. */
+export interface SeatView {
+  seat: Seat;
+}
+
 /**
  * Contrato de um jogo do hub. Um jogo não conhece tela nem rede.
  * O estado precisa ser JSON puro, para poder ser salvo e retomado.
@@ -8,8 +21,15 @@ import type { Seat } from './table';
 export interface GameModule<Config, State, Event, View> {
   readonly id: string;
   readonly name: string;
+  /** Quantos jogadores a mesa aceita, do menor para o maior. */
+  readonly seatOptions: readonly number[];
+  /** Com quatro na mesa, quem está frente a frente joga junto. */
+  readonly partners: boolean;
+  readonly defaultTarget: number;
+  configure(options: TableOptions): Config;
   setup(config: Config, rng: RngState): State;
   seatCount(state: State): number;
+  isOver(state: State): boolean;
   /**
    * Aplica a ação alterando `draft`, que é uma cópia descartável.
    * `action` pode vir de outro aparelho: valide o formato e lance RuleError se for inválida.
@@ -20,6 +40,10 @@ export interface GameModule<Config, State, Event, View> {
   /** O que este lugar pode ver do evento. Nunca inclua cartas escondidas. */
   eventFor(event: Event, seat: Seat): Event;
 }
+
+// A sala e o hub guardam qualquer jogo sem olhar dentro do estado dele.
+export type AnyGame = GameModule<any, any, any, any>;
+export type AnyMatch = Match<any, any, any, any>;
 
 /** Jogada recusada pelas regras; a mensagem é mostrada ao jogador. */
 export class RuleError extends Error {}
@@ -54,6 +78,18 @@ export class Match<Config, State, Event, View> {
     return JSON.stringify({ game: this.game.id, state: this.state });
   }
 
+  get gameId(): string {
+    return this.game.id;
+  }
+
+  get isOver(): boolean {
+    return this.game.isOver(this.state);
+  }
+
+  get seatCount(): number {
+    return this.game.seatCount(this.state);
+  }
+
   viewFor(seat: Seat): View {
     // Cópia: quem recebe a visão não pode alterar o estado do host.
     return structuredClone(this.game.viewFor(this.state, seat));
@@ -61,7 +97,7 @@ export class Match<Config, State, Event, View> {
 
   /** Lança RuleError, sem alterar a partida, se a ação não for permitida. */
   dispatch(seat: Seat, action: unknown): void {
-    if (!Number.isInteger(seat) || seat < 0 || seat >= this.game.seatCount(this.state)) {
+    if (!Number.isInteger(seat) || seat < 0 || seat >= this.seatCount) {
       throw new RuleError('Lugar inválido');
     }
     const draft = structuredClone(this.state);

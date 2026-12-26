@@ -4,6 +4,8 @@ import { Meeting, type Peer, type Role } from './meeting';
 
 interface Env {
   MEETINGS: DurableObjectNamespace<MeetingPoint>;
+  /** Sites em outro endereço que podem usar o serviço, separados por vírgula. */
+  ALLOWED_ORIGINS: string;
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -19,14 +21,18 @@ export default {
     if (request.headers.get('Upgrade') !== 'websocket') {
       return new Response('Esperava um WebSocket', { status: 426 });
     }
-    // Só o próprio site usa este serviço.
     const origin = request.headers.get('Origin');
-    if (!origin || !URL.canParse(origin) || new URL(origin).host !== url.host) {
+    if (!origin || !isAllowed(origin, url, env)) {
       return new Response('Origem recusada', { status: 403 });
     }
     return env.MEETINGS.get(env.MEETINGS.idFromName(code)).fetch(request);
   },
 } satisfies ExportedHandler<Env>;
+
+function isAllowed(origin: string, url: URL, env: Env): boolean {
+  if (env.ALLOWED_ORIGINS.split(',').includes(origin)) return true;
+  return URL.canParse(origin) && new URL(origin).host === url.host;
+}
 
 /** Uma instância por código de sala. */
 export class MeetingPoint extends DurableObject<Env> {

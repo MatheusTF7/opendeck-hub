@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import type { TresseteView } from '../games/tressete/rules';
 import type { HostMessage } from './protocol';
 
 type Handler = (event: { id: number; data?: string }) => void;
@@ -65,7 +66,7 @@ test('anfitrião e convidado jogam na mesma sala, e a partida sobrevive a fechar
   say(3, { t: 'action', action: { type: 'cut', position: 5 } });
   await Promise.resolve();
   const mine = me.inbox.at(-1)!;
-  expect(mine.t === 'update' && mine.view.hand).toHaveLength(10);
+  expect(mine.t === 'update' && (mine.view as TresseteView).hand).toHaveLength(10);
   const theirs = native.sent.filter(({ id }) => id === 2).map(({ data }) => data);
   expect(JSON.parse(theirs.at(-1)!)).toMatchObject({ t: 'update', view: { seat: 2 } });
 
