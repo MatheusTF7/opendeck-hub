@@ -44,6 +44,8 @@ export interface Placement extends Point {
   delay?: number;
   /** target: as cartas escolhidas podem ir para cá. */
   look?: 'playable' | 'selected' | 'blocked' | 'target' | undefined;
+  /** Destaque que não depende de toque; vira `data-mark`, com o estilo em style.css. */
+  mark?: string;
   /** O que o toque informa; sem isto e sem `look`, a carta não responde. */
   tap?: string;
   /** Nome para leitores de tela quando não é uma carta aberta. */
@@ -158,13 +160,15 @@ class CardElement {
   private clearing: ReturnType<typeof setTimeout> | undefined;
 
   place(placement: Placement, index: number, duration: number, delay: number): void {
-    const { x, y, rotation = 0, scale = 1, card, look, tap, label } = placement;
+    const { x, y, rotation = 0, scale = 1, card, look, mark, tap, label } = placement;
     const { element } = this;
     element.style.setProperty('--move', `${duration}ms`);
     element.style.setProperty('--delay', `${delay}ms`);
     element.style.zIndex = String(index);
     element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${rotation}deg) scale(${scale})`;
     element.dataset.look = look ?? '';
+    if (mark) element.dataset.mark = mark;
+    else delete element.dataset.mark;
     element.disabled = !look && !tap;
     if (tap) element.dataset.tap = tap;
     else delete element.dataset.tap;

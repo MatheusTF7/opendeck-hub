@@ -210,7 +210,7 @@ export const meldPoints = (melds: readonly LaidMeld[]) => pointsOf(melds.flatMap
 export const isCanasta = ({ cards, wilds }: LaidMeld, { canastaSize }: Pick<BuracoConfig, 'canastaSize'>) =>
   cards.length >= canastaSize && wilds.length <= 1;
 
-export function canastaBonus(meld: LaidMeld, config: BuracoConfig): number {
+export function canastaBonus(meld: LaidMeld, config: Pick<BuracoConfig, 'canastaSize' | 'bonus'>): number {
   const { bonus } = config;
   if (!isCanasta(meld, config)) return 0;
   if (meld.wilds.length > 0) return bonus.dirty;

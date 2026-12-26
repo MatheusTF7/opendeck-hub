@@ -1,27 +1,50 @@
 import { expect, test } from 'vitest';
-import { flowMelds, zones, type Rect } from './buracoLayout';
+import { flowMelds, layPiles, meldArea, zones, type Rect } from './buracoLayout';
 
-const inside = ({ x, y, width, height }: Rect, scale: number, card: number, at: { x: number; y: number }, right: number) =>
-  at.x - (card * scale) / 2 >= x - 0.1 &&
-  right <= x + width + 0.1 &&
-  at.y + card * scale * 0.7 <= y + height + 0.1 &&
-  at.y - card * scale * 0.7 >= y - 0.1;
+const expectInside = (area: Rect, at: { x: number; y: number }, right: number, w: number, about: string) => {
+  expect(at.x - w / 2, about).toBeGreaterThanOrEqual(area.x - 0.1);
+  expect(right, about).toBeLessThanOrEqual(area.x + area.width + 0.1);
+  expect(at.y - w * 0.7, about).toBeGreaterThanOrEqual(area.y - 0.1);
+  expect(at.y + w * 0.7, about).toBeLessThanOrEqual(area.y + area.height + 0.1);
+};
+const overlap = (a: Rect, b: Rect) =>
+  a.x < b.x + b.width - 0.1 && b.x < a.x + a.width - 0.1 && a.y < b.y + b.height - 0.1 && b.y < a.y + a.height - 0.1;
+
+const deals = [[], [3], [14, 13], [7, 3, 4, 3, 5, 3], [7, 8, 3, 3, 4, 7, 3, 5, 3]];
 
 test.each([
-  ['celular em pé', 375, 570, 71],
-  ['celular pequeno', 320, 360, 60],
-  ['celular deitado', 740, 225, 41],
-])('%s: as áreas não se cobrem e os jogos cabem nelas', (_, width, bottom, card) => {
-  const { theirs, ours, piles, players } = zones(width, bottom, card);
-  for (const rect of [theirs, ours, piles, players]) {
-    expect(rect.height).toBeGreaterThan(40);
-    expect(rect.y + rect.height).toBeLessThanOrEqual(bottom + 0.1);
+  ['celular em pé', { width: 375, height: 812, cardWidth: 71, handHeight: 131 }],
+  ['celular pequeno', { width: 320, height: 568, cardWidth: 61, handHeight: 114 }],
+  ['celular deitado', { width: 740, height: 360, cardWidth: 41, handHeight: 81 }],
+  ['tablet em pé', { width: 768, height: 1024, cardWidth: 96, handHeight: 173 }],
+  ['computador', { width: 1366, height: 768, cardWidth: 88, handHeight: 160 }],
+])('%s: as áreas não se cobrem e tudo cabe nelas', (_, size) => {
+  for (const theirs of deals) {
+    for (const ours of deals) {
+      for (const pile of [0, 1, 12, 30]) {
+        const table = zones(size, { theirs, ours, pile });
+        const about = `${theirs} contra ${ours}, lixo ${pile}`;
+        expect(overlap(table.theirs, table.ours), about).toBe(false);
+        expect(overlap(table.theirs, table.piles), about).toBe(false);
+        expect(overlap(table.ours, table.piles), about).toBe(false);
+        for (const [sizes, zone] of [[theirs, table.theirs], [ours, table.ours]] as const) {
+          const area = meldArea(zone, table.strip);
+          const { scale, step, starts } = flowMelds(sizes, area, size.cardWidth);
+          const w = size.cardWidth * scale;
+          sizes.forEach((count, i) =>
+            expectInside(area, starts[i]!, starts[i]!.x + (count - 1) * step + w / 2, w, about),
+          );
+        }
+        const piles = layPiles(table.piles, size.cardWidth, pile, true, false);
+        const w = size.cardWidth * piles.scale;
+        for (const at of [piles.stock, ...piles.pile]) expectInside(table.piles, at, at.x + w / 2, w, about);
+      }
+    }
   }
-  for (const sizes of [[3], [14, 13], [7, 3, 4, 3, 5, 3], [7, 8, 3, 3, 4, 7, 3, 5, 3]]) {
-    const { scale, step, starts } = flowMelds(sizes, ours, card);
-    sizes.forEach((size, i) => {
-      const right = starts[i]!.x + (size - 1) * step + (card * scale) / 2;
-      expect(inside(ours, scale, card, starts[i]!, right), `${sizes} em ${scale}`).toBe(true);
-    });
-  }
+});
+
+test('quem tem mais jogos ganha mais espaço no celular em pé', () => {
+  const size = { width: 375, height: 812, cardWidth: 71, handHeight: 131 };
+  const { theirs, ours } = zones(size, { theirs: [3], ours: [7, 8, 3, 3, 4, 7, 3, 5, 3], pile: 4 });
+  expect(ours.height).toBeGreaterThan(theirs.height);
 });
