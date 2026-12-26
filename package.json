@@ -33,6 +33,7 @@
   "dependencies": {
     "@capacitor/android": "^9.2.1",
     "@capacitor/core": "^9.2.1",
+    "@fontsource-variable/bricolage-grotesque": "^6.0.0",
     "qr": "^0.7.2",
     "uqr": "^0.1.3"
   }

@@ -7,14 +7,12 @@ import { h } from './dom';
 const SAMPLE: readonly Card[] = ['AS', 'QH', 'KC'];
 let pickers = 0;
 
-/** Escolha das cartas e do verso, só para este aparelho. */
-export function deckPicker(): HTMLElement {
+/** Escolha das cartas e do verso, só para este aparelho. `sample` são as cartas da amostra. */
+export function deckFields(sample: readonly Card[], onChange?: () => void): HTMLElement[] {
   const group = `deck${pickers++}`;
-  const title = h('summary', {});
   const credit = h('p', { className: 'credit' });
   const refresh = () => {
     const [deck, back] = [currentDeck(), currentBack()];
-    title.textContent = `Baralho: ${deck.label}`;
     credit.textContent = `Cartas: ${deck.credit}. Verso: ${back.credit}.`;
   };
   refresh();
@@ -39,6 +37,7 @@ export function deckPicker(): HTMLElement {
             onchange: () => {
               choose(option);
               refresh();
+              onChange?.();
             },
           }),
           // lazy: as amostras só são baixadas quando a pessoa abre a escolha.
@@ -47,13 +46,18 @@ export function deckPicker(): HTMLElement {
         ),
       ),
     );
-  return h(
-    'details',
-    { className: 'fold' },
-    title,
-    choices('deck', 'Cartas', decks, currentDeck(), chooseDeck, (option) => SAMPLE.map((card) => artUrl(card, option))),
+  return [
+    choices('deck', 'Cartas', decks, currentDeck(), chooseDeck, (option) => sample.map((card) => artUrl(card, option))),
     choices('back', 'Verso', backs, currentBack(), chooseBack, (option) => [backUrl(option)]),
     h('p', { className: 'credit' }, 'Só muda neste aparelho.'),
     credit,
-  );
+  ];
+}
+
+/** A mesma escolha, recolhida, para telas com outros assuntos. */
+export function deckPicker(): HTMLElement {
+  const title = h('summary', {});
+  const refresh = () => (title.textContent = `Baralho: ${currentDeck().label}`);
+  refresh();
+  return h('details', { className: 'fold' }, title, ...deckFields(SAMPLE, refresh));
 }

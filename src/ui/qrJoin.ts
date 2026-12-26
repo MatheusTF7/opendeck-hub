@@ -11,7 +11,7 @@ interface QrJoinOptions {
 }
 
 /** Tela do convidado: a resposta que o anfitrião precisa ler. */
-export function renderQrJoin(root: HTMLElement, { offer, onJoin, onExit }: QrJoinOptions): void {
+export function renderQrJoin(root: HTMLElement, { offer, onJoin, onExit }: QrJoinOptions): { close(): void } {
   const letScreenSleep = keepScreenOn();
   const guest = new QrGuest(() => {
     letScreenSleep();
@@ -19,9 +19,12 @@ export function renderQrJoin(root: HTMLElement, { offer, onJoin, onExit }: QrJoi
   });
   const qr = h('div', { className: 'qr', role: 'img', ariaLabel: 'QR code para o anfitrião ler', hidden: true });
   const status = h('p', { role: 'status' }, 'Preparando…');
-  const exit = () => {
+  const close = () => {
     letScreenSleep();
     guest.close();
+  };
+  const exit = () => {
+    close();
     onExit();
   };
   root.replaceChildren(
@@ -50,4 +53,5 @@ export function renderQrJoin(root: HTMLElement, { offer, onJoin, onExit }: QrJoi
           : 'Este navegador não conseguiu abrir a ligação direta.';
     },
   );
+  return { close };
 }

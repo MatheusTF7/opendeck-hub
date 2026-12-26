@@ -541,7 +541,7 @@ function endRound(state: BuracoState, winner: Seat | null): BuracoEvent[] {
   return events;
 }
 
-const yesNo = (id: string, label: string, yes: string, no: string, on: boolean) => ({
+const yesNo = (id: string, label: string, yes: string, no: string, on: boolean, name: string, about: string) => ({
   id,
   label,
   default: Number(on),
@@ -549,6 +549,7 @@ const yesNo = (id: string, label: string, yes: string, no: string, on: boolean) 
     { value: 1, label: yes },
     { value: 0, label: no },
   ],
+  toggle: { label: name, about },
 });
 
 export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoView> = {
@@ -588,12 +589,18 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
         { value: GO_OUT.clean, label: 'Com canastra limpa' },
       ],
     },
-    yesNo('buried', 'Na metade dos pontos', 'Com emburricado', 'Sem emburricado', defaultConfig.buried),
-    yesNo('falls', 'Quem não baixou quando batem', 'Com quedas', 'Sem quedas', defaultConfig.falls),
-    yesNo('sets', 'Jogos que valem', 'Com trincas', 'Só sequências', defaultConfig.sets),
-    yesNo('manyWilds', 'Curingas por jogo', 'Vários curingas', 'Um curinga', defaultConfig.manyWilds),
-    yesNo('jokers', 'Cartas curinga', 'Os 2 e coringas', 'Só os 2', defaultConfig.jokers),
-    yesNo('closedPile', 'Pegar o lixo', 'Lixo fechado', 'Lixo aberto', defaultConfig.closedPile),
+    yesNo('buried', 'Na metade dos pontos', 'Com emburricado', 'Sem emburricado', defaultConfig.buried,
+      'Emburricado', 'Na metade dos pontos, a dupla só baixa com 100 em jogos'),
+    yesNo('falls', 'Quem não baixou quando batem', 'Com quedas', 'Sem quedas', defaultConfig.falls,
+      'Quedas', 'Quem não baixou perde 125 quando alguém bate'),
+    yesNo('sets', 'Jogos que valem', 'Com trincas', 'Só sequências', defaultConfig.sets,
+      'Trincas', 'Além das sequências'),
+    yesNo('manyWilds', 'Curingas por jogo', 'Vários curingas', 'Um curinga', defaultConfig.manyWilds,
+      'Vários curingas por jogo', 'Com mais de um, não vira canastra'),
+    yesNo('jokers', 'Cartas curinga', 'Os 2 e coringas', 'Só os 2', defaultConfig.jokers,
+      'Coringas do baralho', 'Além dos 2'),
+    yesNo('closedPile', 'Pegar o lixo', 'Lixo fechado', 'Lixo aberto', defaultConfig.closedPile,
+      'Lixo fechado', 'Só se pega usando a carta de cima'),
     packetSetting(defaultConfig.packet),
   ],
   configure: (seats, { target, handSize, mortoCount, goOut, buried, falls, sets, manyWilds, jokers, closedPile, packet }) => ({

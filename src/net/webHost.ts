@@ -1,4 +1,5 @@
 import { randomToken, type HostLink, type LinkHandlers } from './client';
+import { HOST_HASH, roomHash } from './invite';
 import { LocalRoom } from './localRoom';
 import type { Connection } from './room';
 import { QrHost } from './qrLink';
@@ -19,9 +20,6 @@ const KEEPALIVE_MS = 20_000;
 const MAX_GUESTS = 12;
 const OFFLINE = 'Sem o serviço de salas: para entrar agora, use “Ligar direto por QR code”.';
 
-/** Sala sem código, só com convites por QR code; no endereço, ela sobrevive a recarregar. */
-export const HOST_HASH = '#sala';
-export const roomHash = (code: string) => `#sala=${code}`;
 const roomUrl = (code: string) => location.origin + location.pathname + roomHash(code);
 
 /** O código da sala deste navegador, se ele já abriu alguma. */
@@ -32,8 +30,8 @@ export const ownCode = () => savedId()?.code;
  * código da sala quando há o serviço de apresentação, ou por QR codes (`qrLink.ts`), sem ele.
  */
 export class WebHost {
-  private readonly local = new LocalRoom(() => (HAS_SIGNAL ? [roomUrl(this.id.code)] : []));
-  private readonly qr = new QrHost(this.local.room);
+  private readonly local: LocalRoom;
+  private readonly qr: QrHost;
   /** O código é reaproveitado, para o link antigo continuar valendo ao reabrir a sala. */
   private id = savedId() ?? newId();
   private readonly guests = new Map<string, GuestCall>();
@@ -46,9 +44,12 @@ export class WebHost {
 
   readonly invite = () => this.qr.invite();
 
-  constructor() {
+  /** `fresh`: uma sala nova, em vez de retomar a última. O código continua o mesmo. */
+  constructor(fresh = false) {
+    this.local = new LocalRoom(() => (HAS_SIGNAL ? [roomUrl(this.id.code)] : []), fresh);
+    this.qr = new QrHost(this.local.room);
     if (!HAS_SIGNAL) {
-      history.replaceState(null, '', HOST_HASH);
+      history.replaceState(history.state, '', HOST_HASH);
       return;
     }
     this.keepalive = setInterval(() => this.checkSignal(), KEEPALIVE_MS);
@@ -86,7 +87,7 @@ export class WebHost {
 
   /** O endereço da página é o convite, e reabre a sala se o navegador a recarregar. */
   private showCode(): void {
-    history.replaceState(null, '', roomHash(this.id.code));
+    history.replaceState(history.state, '', roomHash(this.id.code));
   }
 
   // ---- Serviço de apresentação: fica aberto para quem chegar ou voltar ----

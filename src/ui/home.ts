@@ -1,137 +1,61 @@
-import { CODE_LENGTH, CODE_PATTERN } from '../net/signalProtocol';
+import type { AnyMatch } from '../core/match';
+import { savedName } from '../net/client';
 import { findGame } from '../games';
+import { backUrl } from './cardArt';
+import { covers, fan, type Cover } from './covers';
 import { h } from './dom';
-import { deckPicker } from './deckPicker';
-import { firstChoice, gamePicker, seatGroups } from './gamePicker';
-import { alwaysSkipsDeal, loadSession, newSession, setAlwaysSkipDeal, type Session } from './session';
-import { skipDealField } from './tableMenu';
+import { describePlayers } from './gamePicker';
+import type { Page } from './navigation';
+import { action, linkCard } from './shell';
 import { tableOf } from './tables';
 
-const MAX_SEATS = 4;
-const defaultName = (seat: number) => `Jogador ${seat + 1}`;
-
 interface HomeOptions {
-  onLocal(session: Session): void;
-  onNetwork(): Promise<void> | void;
-  /** Este aparelho pode hospedar a sala, em vez de só entrar em uma. */
-  canHost: boolean;
-  /** Entrar em uma sala pelo código; sem isto, a tela não oferece a opção. */
-  onCode?: (code: string) => void;
+  /** Partidas em andamento neste aparelho. */
+  unfinished: { match: AnyMatch; where: string; onResume: () => void }[];
+  onGame(gameId: string): void;
+  onYou(): void;
+  /** Sem isto, este aparelho só pode criar salas. */
+  onJoin?: () => void;
 }
 
-export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, canHost, onCode }: HomeOptions): void {
-  let choice = firstChoice();
-  // Os campos são sempre os mesmos, para os nomes digitados sobreviverem à troca de jogo.
-  const names = Array.from({ length: MAX_SEATS }, (_, seat) =>
-    h('input', { type: 'text', name: `seat${seat}`, placeholder: defaultName(seat), maxLength: 12, autocomplete: 'off' }),
-  );
-  const hide = h('input', { type: 'checkbox', name: 'hide', checked: true });
-  const skip = skipDealField(setAlwaysSkipDeal);
-  skip.input.checked = alwaysSkipsDeal();
-
-  const picker = h('div', { className: 'picker' });
-  const seats = h('div', { className: 'pairs' });
-  const showChoice = () => {
-    const game = findGame(choice.game)!;
-    const groups = seatGroups(game, choice.seats);
-    picker.replaceChildren(
-      ...gamePicker(choice, (next) => {
-        choice = next;
-        showChoice();
-      }),
+export function homePage({ unfinished, onGame, onYou, onJoin }: HomeOptions): Page {
+  const poster = ([id, cover]: [string, Cover]) => {
+    const game = findGame(id)!;
+    const element = h(
+      'button',
+      { className: 'poster', type: 'button', onclick: () => onGame(id) },
+      h('span', { className: 'poster-text' }, h('b', {}, game.name), h('small', {}, describePlayers(game))),
+      fan(cover),
     );
-    seats.replaceChildren(
-      ...groups.map((group) =>
-        h(
-          'fieldset',
-          {},
-          h('legend', {}, group.title),
-          ...group.seats.map((seat) => h('label', {}, `Lugar ${seat + 1}`, names[seat]!)),
+    element.style.setProperty('--cover', cover.color);
+    return element;
+  };
+  const you = h(
+    'button',
+    { className: 'you-button', type: 'button', onclick: onYou },
+    savedName() || 'Você',
+    h('img', { src: backUrl(), alt: '' }),
+  );
+  you.ariaLabel = `Seu nome e suas cartas: ${savedName() || 'escolher'}`;
+
+  const element = h(
+    'div',
+    { className: 'screen hub' },
+    h('header', { className: 'bar' }, h('span', { className: 'brand' }, 'OpenDeck'), you),
+    h(
+      'div',
+      { className: 'resumes', hidden: unfinished.length === 0 },
+      ...unfinished.map(({ match, where, onResume }) =>
+        linkCard(
+          'Continuar partida',
+          `${findGame(match.gameId)!.name}, ${where}. ${tableOf(match.gameId).progress(match.viewFor(0))}`,
+          onResume,
         ),
       ),
-    );
-    seats.classList.toggle('single', groups.length === 1);
-  };
-  showChoice();
-
-  const form = h(
-    'form',
-    {},
-    picker,
-    seats,
-    h('label', { className: 'row' }, 'Esconder as cartas ao passar o celular', hide),
-    skip.field,
-    h('button', { className: 'secondary', type: 'submit' }, 'Começar neste aparelho'),
+    ),
+    h('h1', {}, 'Qual vai ser o jogo?'),
+    h('div', { className: 'posters' }, ...Object.entries(covers).map(poster)),
+    ...(onJoin ? [h('footer', {}, action('Entrar em uma sala', onJoin, 'main', 'scan'))] : []),
   );
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const chosen = names
-      .slice(0, choice.seats)
-      .map((input, seat) => input.value.trim() || defaultName(seat));
-    onStart(newSession(choice, chosen, hide.checked));
-  });
-
-  const network = h('button', { className: 'primary', type: 'button' }, canHost ? 'Abrir sala' : 'Jogar em rede');
-  const hint = h(
-    'p',
-    { className: 'hint', role: 'status' },
-    canHost
-      ? 'Os outros entram pelo navegador, no mesmo Wi-Fi, sem instalar nada.'
-      : 'Cada um no próprio celular, todos no mesmo Wi-Fi.',
-  );
-  network.onclick = async () => {
-    network.disabled = true;
-    try {
-      await onNetwork();
-    } catch (error) {
-      network.disabled = false;
-      hint.textContent = error instanceof Error ? error.message : String(error);
-    }
-  };
-
-  const home = h(
-    'div',
-    { className: 'home' },
-    h('h1', {}, 'OpenDeck Hub'),
-    h('p', {}, 'Jogos de baralho com os amigos, cada um no seu celular.'),
-    network,
-    ...(onCode ? [codeForm(onCode)] : []),
-    hint,
-    deckPicker(),
-    h('h2', {}, 'Em um aparelho só'),
-  );
-  const saved = loadSession();
-  if (saved) {
-    const resume = h(
-      'button',
-      { className: 'resume', type: 'button', onclick: () => onStart(saved) },
-      h('b', {}, 'Continuar partida'),
-      h('span', {}, `${findGame(saved.match.gameId)!.name}: ${tableOf(saved.match.gameId).progress(saved.match.viewFor(0))}`),
-    );
-    home.append(resume);
-  }
-  home.append(form);
-  root.replaceChildren(home);
-}
-
-function codeForm(onCode: (code: string) => void): HTMLElement {
-  const code = h('input', {
-    type: 'text', name: 'code', placeholder: 'Código da sala', ariaLabel: 'Código da sala',
-    maxLength: CODE_LENGTH, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, required: true,
-  });
-  const form = h(
-    'form',
-    { className: 'join' },
-    code,
-    h('button', { className: 'secondary', type: 'submit' }, 'Entrar'),
-  );
-  code.oninput = () => code.setCustomValidity('');
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    const typed = code.value.trim().toUpperCase();
-    if (CODE_PATTERN.test(typed)) return onCode(typed);
-    code.setCustomValidity(`O código tem ${CODE_LENGTH} letras e números, sem 0, 1, I, L ou O.`);
-    code.reportValidity();
-  });
-  return form;
+  return { element };
 }

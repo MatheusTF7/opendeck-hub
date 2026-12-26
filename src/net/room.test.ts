@@ -207,6 +207,15 @@ describe('partida', () => {
   });
 });
 
+test('uma sala nova não herda a partida nem os lugares, só a preferência da animação', () => {
+  const host = new Phone(room, token(0), true);
+  host.say({ t: 'alwaysSkipDeal', on: true });
+  host.say({ t: 'start' });
+  const fresh = new Phone(new Room({ saved, fresh: true }), token(0), true);
+  expect(fresh.info).toMatchObject({ playing: false, you: null, skipDeal: true });
+  expect(fresh.info.seats.every((player) => player === null)).toBe(true);
+});
+
 /** Jogo mínimo de 2 a 4 lugares: cada um passa a vez para o seguinte. */
 const passing: AnyGame = {
   id: 'passar',

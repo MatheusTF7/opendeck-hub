@@ -18,7 +18,7 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 
 - `src/core`: modos de dar as cartas (`deal.ts`), cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
-- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela, e `handLayout.ts` a mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa.
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela, e `handLayout.ts` a mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) e `network.ts` (a sala).
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`, ou `qrLink.ts` quando a apresentação é por QR code, no formato de `qrSignal.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
@@ -34,8 +34,9 @@ Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), ent
 1. Escreva as regras em `src/games/<jogo>/rules.ts`, como um `GameModule`. `seatOptions` diz quantos podem jogar; `partners`, se há duplas; e `settings`, o que se escolhe antes de começar (pontos, vidas, cartas na mão).
 2. Inclua o módulo na lista de `src/games/index.ts`.
 3. Crie a mesa, estendendo `BaseTable`, e registre em `src/ui/tables.ts`.
+4. Dê a ele uma capa (cor, cartas e uma frase) em `src/ui/covers.ts`.
 
-A sala, a tela inicial, a reconexão e a partida salva funcionam sem mudanças.
+A sala, a página do jogo, a reconexão e a partida salva funcionam sem mudanças.
 
 ## Embaralhar e dar as cartas
 
@@ -47,7 +48,7 @@ O anfitrião pode tocar em **Pular animação** enquanto as cartas são dadas, o
 
 Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
 
-1. O anfitrião toca em **Abrir sala**. Os outros apontam a câmera para o QR code, recebem o link ou digitam o código.
+1. O anfitrião escolhe um jogo e toca em **Criar sala**. Os outros tocam em **Entrar em uma sala** e leem o QR code dele ou digitam o código. O link também funciona.
 2. Cada um escolhe um lugar; com todos os lugares ocupados, qualquer um começa.
 
 - O serviço em `signal` só ajuda os navegadores a se acharem. Depois as jogadas vão direto entre eles, criptografadas (WebRTC). Sem internet, a partida em andamento continua, mas ninguém entra nem volta.
@@ -59,11 +60,11 @@ Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
 
 Dispensa o serviço de apresentação. O anfitrião toca em **Ligar direto por QR code** e, para cada convidado:
 
-1. O convidado aponta a câmera do celular para o QR code do anfitrião e abre o link.
+1. O convidado toca em **Entrar em uma sala** e lê o QR code do anfitrião. Também dá para ler com a câmera do celular e abrir o link.
 2. O celular dele mostra outro QR code, que o anfitrião lê na mesma tela.
 
 - Todos precisam estar na mesma rede. A internet só é usada para abrir o site.
-- O anfitrião precisa de câmera, e o site, de HTTPS (ou `localhost`).
+- Os dois precisam de câmera, e o site, de HTTPS (ou `localhost`).
 - Quedas curtas voltam sozinhas. Se alguém recarregar a página ou a ligação se perder, repita a leitura (na mesa, pelo botão de sair, em **Ligar de novo quem caiu**); o lugar é o mesmo. Se o anfitrião recarregar, todos se ligam de novo.
 
 Para testar no PC: `npm run web` e abra `http://localhost:5190`. Com várias abas, dê um perfil a cada uma: `http://localhost:5190/?perfil=2#sala=CÓDIGO`. Para chamar celulares, abra a sala pelo IP do PC (`http://<ip>:5190`), senão o QR code aponta para `localhost`.
@@ -98,7 +99,7 @@ O app é só para quem hospeda; os outros entram pelo navegador, com o QR code.
 
 ## Jogar em rede pelo PC
 
-1. No PC, `npm run host`, abra `http://localhost:5180` e toque em **Jogar em rede**.
+1. No PC, `npm run host`, abra `http://localhost:5180`, escolha um jogo e toque em **Jogar em rede**.
 2. Os outros, no mesmo Wi-Fi, apontam a câmera para o QR code da sala.
 3. Cada um escolhe um lugar; com todos os lugares ocupados, qualquer um começa.
 
@@ -129,7 +130,7 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 
 ## Regras do buraco
 
-O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcado com ⚙ muda em "Regras da mesa". Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
+O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcado com ⚙ muda em "Regras da mesa", na página do jogo. Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
 
 - 2 jogadores, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
 - Na vez: comprar uma do monte ou pegar o lixo inteiro, baixar o que quiser e descartar uma.

@@ -1,3 +1,4 @@
+import { OFFER_HASH } from './invite';
 import type { OpenPipe, PipeEvents } from './pipe';
 import type { Connection, Room } from './room';
 import { offerTag, packAnswer, packOffer, QrSignalError, unpackAnswer, unpackOffer } from './qrSignal';
@@ -7,15 +8,10 @@ import { offerTag, packAnswer, packOffer, QrSignalError, unpackAnswer, unpackOff
  * Refazer a ligação exige ler os códigos de novo, então aqui nada desiste antes da hora:
  * um silêncio (tela apagada, Wi-Fi oscilando) só suspende o jogador, e o canal continua valendo.
  */
-const OFFER_HASH = '#oferta=';
 const GATHER_MS = 3_000;
 const CONNECT_MS = 15_000;
 const MAX_GUESTS = 12;
 const LOST = 'Ligação perdida. Se não voltar, leia um novo QR code do anfitrião.';
-
-/** A oferta que veio no endereço da página, se ela foi aberta por um convite. */
-export const invitedBy = (hash: string) =>
-  hash.startsWith(OFFER_HASH) ? hash.slice(OFFER_HASH.length) : null;
 
 /** Sem servidor STUN: na mesma rede ele não é necessário, e sem internet só atrasaria. */
 const newPeer = () => new RTCPeerConnection({ iceServers: [] });

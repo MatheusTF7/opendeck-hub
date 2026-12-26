@@ -1,55 +1,165 @@
+import '@fontsource-variable/bricolage-grotesque';
 import './style.css';
+import { findGame } from './games';
 import { AppHost, inApp } from './net/appHost';
 import { HostClient, playerToken } from './net/client';
+import { HOST_HASH, inviteIn, roomHash, type Invite } from './net/invite';
+import { savedRoomMatch } from './net/localRoom';
 import { socketPipe, type OpenPipe } from './net/pipe';
 import { PLAY_PATH } from './net/protocol';
-import { invitedBy } from './net/qrLink';
 import { guestPipe, HAS_SIGNAL } from './net/rtc';
-import { CODE_PATTERN } from './net/signalProtocol';
-import { HOST_HASH, ownCode, roomHash, WebHost } from './net/webHost';
-import { renderHome } from './ui/home';
+import { ownCode, WebHost } from './net/webHost';
+import { gamePage, localPage, rulesPage } from './ui/gamePages';
+import type { GameChoice } from './ui/gamePicker';
+import { homePage } from './ui/home';
+import { joinPage } from './ui/joinPage';
+import { Navigation, setHash, type Page, type Screen } from './ui/navigation';
 import { NetworkGame } from './ui/network';
 import { renderQrJoin } from './ui/qrJoin';
-import { localPort, type Session } from './ui/session';
+import { loadSession, localPort, type Session } from './ui/session';
+import { confirmLoss } from './ui/shell';
 import { tableOf } from './ui/tables';
+import { youPage } from './ui/youPage';
 
 const root = document.querySelector<HTMLElement>('#app')!;
 /** Site publicado: as salas são hospedadas pelo navegador de um dos jogadores. */
 const isSite = import.meta.env.MODE === 'web' || import.meta.env.MODE === 'pages';
+/** Este aparelho pode hospedar a sala, em vez de só entrar na do PC. */
+const canHost = inApp || isSite;
 /** Sala do aparelho que serve esta página (PC ou app). Fica no QR code e sobrevive a recarregar. */
 const NETWORK_HASH = '#rede';
-const clearHash = () => history.replaceState(null, '', location.pathname + location.search);
 
-function showHome(): void {
-  clearHash();
-  renderHome(root, {
-    onLocal: showTable,
-    onNetwork: inApp ? openAppRoom : isSite ? openWebRoom : joinLanRoom,
-    canHost: inApp || isSite,
-    ...(isSite && HAS_SIGNAL && { onCode: enterRoom }),
+const navigation = new Navigation(root, draw);
+const goBack = () => navigation.back();
+const goHome = () => navigation.home();
+
+function draw(screen: Screen): Page {
+  switch (screen.at) {
+    case 'game':
+      return gamePage(screen.game, {
+        canHost,
+        onBack: goBack,
+        onRules: () => navigation.go({ at: 'rules', game: screen.game }),
+        onLocal: () => navigation.go({ at: 'local', game: screen.game }),
+        onRoom: createRoom,
+      });
+    case 'rules':
+      return rulesPage(screen.game, goBack);
+    case 'local':
+      return localPage(screen.game, goBack, startLocal);
+    case 'join':
+      return joinPage({ hasCodes: HAS_SIGNAL, onBack: goBack, onInvite: accept });
+    case 'you':
+      return youPage(goBack);
+    default:
+      return home();
+  }
+}
+
+function home(): Page {
+  const local = loadSession();
+  const room = canHost ? savedRoomMatch() : null;
+  return homePage({
+    unfinished: [
+      ...(local ? [{ match: local.match, where: 'neste aparelho', onResume: () => showTable(local) }] : []),
+      ...(room ? [{ match: room, where: 'na sua sala', onResume: () => void openRoom() }] : []),
+    ],
+    onGame: (game) => navigation.go({ at: 'game', game }),
+    onYou: () => navigation.go({ at: 'you' }),
+    // O app só hospeda; no PC há uma sala só, sem nada para ler ou digitar.
+    ...(!inApp && { onJoin: isSite ? () => navigation.go({ at: 'join' }) : () => joinLanRoom() }),
   });
 }
 
+// ---- Em um aparelho só ----
+
+async function startLocal(session: Session): Promise<void> {
+  const old = loadSession();
+  if (old && !(await confirmReplace(old.match.gameId))) return;
+  showTable(session);
+}
+
 function showTable(session: Session): void {
+  navigation.play(() => {
+    table.close();
+    return false;
+  });
   const table = tableOf(session.match.gameId).open(
     root,
     localPort(session, () => {
       table.close();
-      showHome();
+      goHome();
     }),
   );
 }
 
-function joinRoom(hash: string, pipe: OpenPipe): void {
-  history.replaceState(null, '', hash);
-  new NetworkGame(root, {
-    connect: (handlers) => new HostClient(pipe, playerToken(), handlers),
-    hosting: false,
-    onExit: showHome,
+const confirmReplace = (gameId: string) =>
+  confirmLoss(
+    'Começar outra partida?',
+    `Há uma partida de ${findGame(gameId)!.name.toLowerCase()} em andamento. Ela será apagada.`,
+    'Apagar e começar outra',
+  );
+
+// ---- Em rede ----
+
+function playInRoom(options: Omit<ConstructorParameters<typeof NetworkGame>[1], 'onExit'>, hash?: string, onClose?: () => void): void {
+  navigation.play(() => {
+    if (game.back()) return true;
+    onClose?.();
+    return false;
+  });
+  if (hash !== undefined) setHash(hash);
+  const game = new NetworkGame(root, {
+    ...options,
+    onExit() {
+      onClose?.();
+      goHome();
+    },
   });
 }
 
-const joinLanRoom = () => joinRoom(NETWORK_HASH, socketPipe(PLAY_PATH));
+const joinRoom = (hash: string, pipe: OpenPipe, choice?: GameChoice) =>
+  playInRoom(
+    { connect: (handlers) => new HostClient(pipe, playerToken(), handlers), hosting: false, ...(choice && { choice }) },
+    hash,
+  );
+
+const joinLanRoom = (choice?: GameChoice) => joinRoom(NETWORK_HASH, socketPipe(PLAY_PATH), choice);
+
+async function createRoom(choice: GameChoice): Promise<void> {
+  if (!canHost) return joinLanRoom(choice);
+  const old = savedRoomMatch();
+  if (old && !(await confirmReplace(old.gameId))) return;
+  await openRoom(choice);
+}
+
+/** Com um jogo escolhido, começa uma sala nova; sem ele, reabre a última deste aparelho. */
+const openRoom = (choice?: GameChoice) => (inApp ? openAppRoom(choice) : openWebRoom(choice));
+
+function openWebRoom(choice?: GameChoice): void {
+  let host: WebHost | undefined;
+  playInRoom({
+    // Só a primeira ligação começa do zero: as seguintes retomam a mesma sala.
+    connect: (handlers) => (host = new WebHost(choice !== undefined && !host)).connect(handlers),
+    invite: () => host!.invite(),
+    hosting: true,
+    ...(choice && { choice }),
+  });
+}
+
+async function openAppRoom(choice?: GameChoice): Promise<void> {
+  const host = await AppHost.open(choice !== undefined);
+  playInRoom(
+    { connect: (handlers) => host.connect(handlers), hosting: true, ...(choice && { choice }) },
+    undefined,
+    () => host.close(),
+  );
+}
+
+function accept(invite: Invite): void {
+  if (invite.kind === 'offer') joinByQr(invite.offer);
+  else enterRoom(invite.code);
+}
 
 /** O link da sala é o mesmo para todos; no navegador que a criou, ele reabre a sala. */
 function enterRoom(code: string): void {
@@ -59,53 +169,29 @@ function enterRoom(code: string): void {
 
 /** O convite só vale uma vez: sai do endereço assim que é usado. */
 function joinByQr(offer: string): void {
-  renderQrJoin(root, {
+  navigation.play(() => {
+    waiting.close();
+    return false;
+  });
+  const waiting = renderQrJoin(root, {
     offer,
-    onExit: showHome,
+    onExit: goHome,
     onJoin(guest) {
-      clearHash();
-      new NetworkGame(root, {
-        connect: (handlers) => new HostClient(guest.pipe, playerToken(), handlers),
-        hosting: false,
-        joinedByQr: true,
-        onExit() {
-          guest.close();
-          showHome();
+      playInRoom(
+        {
+          connect: (handlers) => new HostClient(guest.pipe, playerToken(), handlers),
+          hosting: false,
+          joinedByQr: true,
         },
-      });
+        '',
+        () => guest.close(),
+      );
     },
   });
 }
 
-function openWebRoom(): void {
-  let host: WebHost;
-  new NetworkGame(root, {
-    connect: (handlers) => (host = new WebHost()).connect(handlers),
-    invite: () => host.invite(),
-    hosting: true,
-    onExit: showHome,
-  });
-}
-
-async function openAppRoom(): Promise<void> {
-  const host = await AppHost.open();
-  new NetworkGame(root, {
-    connect: (handlers) => host.connect(handlers),
-    hosting: true,
-    onExit() {
-      host.close();
-      showHome();
-    },
-  });
-}
-
-// Só dispara quando a pessoa abre outro link nesta aba: as trocas do jogo usam replaceState.
-window.addEventListener('hashchange', () => location.reload());
-
-const offer = invitedBy(location.hash);
-const invited = location.hash.replace(roomHash(''), '').toUpperCase();
-if (isSite && offer !== null) joinByQr(offer);
+const invite = isSite ? inviteIn(location.hash) : null;
+if (invite?.kind === 'offer' || (invite && HAS_SIGNAL)) accept(invite);
 else if (isSite && !HAS_SIGNAL && location.hash === HOST_HASH) openWebRoom();
-else if (isSite && HAS_SIGNAL && CODE_PATTERN.test(invited)) enterRoom(invited);
-else if (!isSite && !inApp && location.hash === NETWORK_HASH) joinLanRoom();
-else showHome();
+else if (!canHost && location.hash === NETWORK_HASH) joinLanRoom();
+else navigation.start();

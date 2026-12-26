@@ -3,7 +3,11 @@ import type { Seat } from './table';
 
 /** Uma regra que a mesa combina antes de começar: uma lista de opções ou um número em uma faixa. */
 export type GameSetting = { id: string; label: string; default: number } & (
-  | { choices: readonly { value: number; label: string }[] }
+  | {
+      choices: readonly { value: number; label: string }[];
+      /** Para regras de sim (1) ou não (0): o nome e a explicação ao lado de uma chave. */
+      toggle?: { label: string; about: string };
+    }
   | { min: number; max: number }
 );
 /** O valor de cada `GameSetting`, pelo `id`. */

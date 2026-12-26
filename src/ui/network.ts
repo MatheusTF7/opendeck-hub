@@ -7,7 +7,7 @@ import type { QrInvite } from '../net/qrLink';
 import { findGame } from '../games';
 import { h } from './dom';
 import { deckPicker } from './deckPicker';
-import { describeChoice, gamePicker, seatGroups } from './gamePicker';
+import { describeChoice, gamePicker, seatGroups, type GameChoice } from './gamePicker';
 import { openQrInvite } from './qrInvite';
 import type { AnyPort, GameTable } from './table';
 import { skipDealField } from './tableMenu';
@@ -24,6 +24,8 @@ interface NetworkOptions {
   invite?: () => Promise<QrInvite>;
   /** Convidado de uma sala sem endereço: só o anfitrião pode chamar mais gente. */
   joinedByQr?: boolean;
+  /** O jogo escolhido antes de abrir a sala. Não muda uma sala em que já há mais gente. */
+  choice?: GameChoice;
   onExit(): void;
 }
 
@@ -40,13 +42,15 @@ export class NetworkGame {
   /** Jogo e tamanho da mesa aberta. */
   private tableKind = '';
   private listener: Listener | null = null;
-  private inviting: { close(): void } | null = null;
+  private inviting: ReturnType<typeof openQrInvite> | null = null;
+  private choice: GameChoice | undefined;
 
   constructor(
     private readonly root: HTMLElement,
     private readonly options: NetworkOptions,
   ) {
-    this.lobby = new Lobby((message) => this.send(message), () => this.exit(), options.hosting,
+    this.choice = options.choice;
+    this.lobby = new Lobby((message) => this.send(message), () => this.leaveLobby() || this.exit(), options.hosting,
       options.invite && (() => this.openInvite()), options.joinedByQr);
     document.body.append(this.banner, this.leaveDialog);
     root.replaceChildren(this.lobby.element);
@@ -65,14 +69,33 @@ export class NetworkGame {
     this.inviting = openQrInvite(this.options.invite!);
   }
 
+  /** O botão de voltar do navegador: true se a pessoa continua aqui, talvez diante de uma pergunta. */
+  back(): boolean {
+    if (this.inviting?.isOpen) {
+      this.inviting.close();
+      return true;
+    }
+    if (this.table && !this.table.isOver) {
+      if (!this.leaveDialog.open) this.askToLeave();
+      return true;
+    }
+    if (this.leaveLobby()) return true;
+    this.close();
+    return false;
+  }
+
   private exit(): void {
+    this.close();
+    this.options.onExit();
+  }
+
+  private close(): void {
     this.inviting?.close();
     this.client.stop();
     this.letScreenSleep();
     this.closeTable();
     this.banner.remove();
     this.leaveDialog.remove();
-    this.options.onExit();
   }
 
   private send(message: ClientMessage): void {
@@ -84,6 +107,7 @@ export class NetworkGame {
       case 'room':
         this.room = message.room;
         this.lobby.update(message.room);
+        this.propose(message.room);
         if (this.table) this.updateTable(message.room);
         return;
       case 'sync':
@@ -113,6 +137,15 @@ export class NetworkGame {
           this.client = this.connect();
         });
     }
+  }
+
+  /** Senta quem abriu a sala e leva para ela o jogo escolhido, uma vez só. */
+  private propose({ seats, you, playing }: RoomInfo): void {
+    const { choice } = this;
+    this.choice = undefined;
+    if (!choice || playing || seats.some((player, seat) => player && seat !== you)) return;
+    if (you === null) this.client.send({ t: 'sit', seat: 0, name: savedName() });
+    this.client.send({ t: 'setup', ...choice });
   }
 
   // ---- Mesa ----
@@ -176,9 +209,22 @@ export class NetworkGame {
     this.root.replaceChildren(this.lobby.element);
   }
 
+  /** Fechar a sala tira todo mundo dela: pergunta antes, se houver mais alguém. */
+  private leaveLobby(): boolean {
+    const others = this.room?.seats.some((player, seat) => player?.online && seat !== this.room!.you);
+    if (!this.options.hosting || !others) return false;
+    if (this.leaveDialog.open) return true;
+    this.leaveDialog.replaceChildren(
+      h('h2', {}, 'Fechar a sala?'),
+      h('p', {}, 'Este aparelho é o anfitrião: sem ele, os outros também saem da sala.'),
+      option('Continuar na sala', 'primary', () => this.leaveDialog.close()),
+      option('Fechar a sala', 'secondary danger', () => this.exit()),
+    );
+    this.leaveDialog.showModal();
+    return true;
+  }
+
   private askToLeave(): void {
-    const option = (label: string, className: string, onclick: () => void) =>
-      h('button', { className, type: 'button', onclick }, label);
     this.leaveDialog.replaceChildren(
       h('h2', {}, 'Sair da partida?'),
       h(
@@ -215,6 +261,9 @@ export class NetworkGame {
   }
 }
 
+const option = (label: string, className: string, onclick: () => void) =>
+  h('button', { className, type: 'button', onclick }, label);
+
 /** Sala de espera: QR code, nome e escolha de lugar. */
 class Lobby {
   private readonly name = h('input', {
@@ -222,6 +271,8 @@ class Lobby {
   });
   private readonly game = h('div', { className: 'picker' });
   private gameKey = '';
+  /** A escolha é redesenhada a cada mudança: guarda se ela estava aberta. */
+  private gameOpen = false;
   private readonly skip = skipDealField((on) => this.trySend({ t: 'alwaysSkipDeal', on }));
   private room: RoomInfo | null = null;
   private readonly seats = h('div', { className: 'pairs' });
@@ -239,7 +290,13 @@ class Lobby {
     private readonly joinedByQr = false,
   ) {
     this.start.onclick = () => this.trySend({ t: 'start' });
-    this.name.onchange = () => saveName(this.name.value.trim());
+    this.name.onchange = () => {
+      const name = this.name.value.trim();
+      saveName(name);
+      // Quem já está sentado troca de nome sem precisar levantar.
+      const { you, playing } = this.room ?? { you: null, playing: false };
+      if (you !== null && !playing) this.trySend({ t: 'sit', seat: you, name });
+    };
     this.element = h(
       'div',
       { className: 'home' },
@@ -250,13 +307,15 @@ class Lobby {
         h('button', { className: 'exit', type: 'button', onclick: onBack }, hosting ? 'Fechar sala' : 'Sair'),
       ),
       h('label', { className: 'field' }, 'Seu nome', this.name),
-      this.game,
+      // Quem abriu a sala já escolheu o jogo: falta chamar os outros.
+      ...(hosting ? [this.invite] : []),
       this.seats,
-      this.skip.field,
       this.message,
       this.start,
+      this.game,
+      this.skip.field,
       deckPicker(),
-      this.invite,
+      ...(hosting ? [] : [this.invite]),
     );
   }
 
@@ -274,11 +333,16 @@ class Lobby {
     if (key === this.gameKey) return;
     const choice = { game: id, seats: seats.length, settings };
     this.gameKey = key;
-    this.game.replaceChildren(
-      ...(canChoose
-        ? gamePicker(choice, (next) => this.trySend({ t: 'setup', ...next }))
-        : [h('p', {}, describeChoice(choice))]),
+    const about = h('p', {}, describeChoice(choice));
+    if (!canChoose) return this.game.replaceChildren(about);
+    const change = h(
+      'details',
+      { className: 'fold', open: this.gameOpen },
+      h('summary', {}, 'Mudar o jogo ou as regras'),
+      h('div', { className: 'picker' }, ...gamePicker(choice, (next) => this.trySend({ t: 'setup', ...next }))),
     );
+    change.ontoggle = () => (this.gameOpen = change.open);
+    this.game.replaceChildren(about, change);
   }
 
   update(room: RoomInfo): void {
@@ -377,13 +441,13 @@ class Lobby {
       link.textContent = url;
     };
     show();
+    const code = candidates[0]!.split('#sala=')[1];
     this.invite.replaceChildren(
       h('h2', {}, 'Chamar os outros'),
-      h('p', {}, 'No mesmo Wi-Fi, aponte a câmera do celular:'),
+      h('p', {}, code ? 'Eles tocam em “Entrar em uma sala” e leem este QR code:' : 'No mesmo Wi-Fi, aponte a câmera do celular:'),
       qr,
       link,
     );
-    const code = candidates[0]!.split('#sala=')[1];
     if (code) {
       link.replaceChildren('ou digite o código ', h('b', {}, code));
       this.invite.append(...this.shareButton(candidates[0]!));

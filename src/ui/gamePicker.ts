@@ -8,8 +8,6 @@ export interface GameChoice {
   settings: Settings;
 }
 
-export const firstChoice = (): GameChoice => choose(games[0]!, 0);
-
 /** Mantém o número de jogadores ao trocar de jogo, se o outro também aceitar. */
 function choose(game: AnyGame, seats: number): GameChoice {
   return {

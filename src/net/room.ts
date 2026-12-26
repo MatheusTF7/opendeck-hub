@@ -37,6 +37,8 @@ interface SavedRoom {
 
 interface RoomOptions {
   saved?: string | null;
+  /** Começa uma sala vazia: do que foi salvo, só fica a preferência de pular a animação. */
+  fresh?: boolean;
   /** Chamado a cada mudança, com tudo o que é preciso para retomar a sala. */
   onSave?: (saved: string) => void;
   joinUrls?: () => string[];
@@ -310,6 +312,10 @@ export class Room {
     try {
       const data = JSON.parse(saved) as SavedRoom;
       const game = findGame(data.game, this.games);
+      if (this.options.fresh) {
+        this.skipDeal = data.skipDeal === true;
+        return;
+      }
       if (data.version !== 4 || !game?.seatOptions.includes(data.seats.length)) return;
       // Regras criadas depois de a sala ser salva entram com o padrão.
       const settings = checkSettings(game, { ...defaultSettings(game), ...data.settings });

@@ -24,16 +24,22 @@ export const inApp = Capacitor.isNativePlatform();
 export class AppHost {
   private urls: string[] = [];
   private readonly guests = new Map<number, Connection>();
-  private readonly local = new LocalRoom(() => this.urls);
-  private readonly room = this.local.room;
+  private readonly local: LocalRoom;
   private listeners: PluginListenerHandle[] = [];
   private addressCheck: ReturnType<typeof setInterval> | undefined;
   private port = 0;
 
-  private constructor() {}
+  private constructor(fresh: boolean) {
+    this.local = new LocalRoom(() => this.urls, fresh);
+  }
 
-  static async open(): Promise<AppHost> {
-    const host = new AppHost();
+  private get room() {
+    return this.local.room;
+  }
+
+  /** `fresh`: uma sala nova, em vez de retomar a última. */
+  static async open(fresh = false): Promise<AppHost> {
+    const host = new AppHost(fresh);
     try {
       await host.start();
     } catch (error) {

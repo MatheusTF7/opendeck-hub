@@ -1,3 +1,5 @@
+import type { AnyMatch } from '../core/match';
+import { restoreMatch } from '../games';
 import { playerToken, type HostLink, type LinkHandlers } from './client';
 import { PING_MS, type ClientMessage } from './protocol';
 import { Room, type Connection } from './room';
@@ -5,15 +7,28 @@ import { readSaved, writeSaved } from './storage';
 
 const STORAGE_KEY = 'room';
 
+/** A partida em andamento na última sala deste aparelho; null se não houver. */
+export function savedRoomMatch(): AnyMatch | null {
+  try {
+    const { match } = JSON.parse(readSaved(STORAGE_KEY) ?? '') as { match: string | null };
+    const saved = match === null ? null : restoreMatch(match);
+    return saved && !saved.isOver ? saved : null;
+  } catch {
+    return null; // Nenhuma sala, ou de uma versão que não abre mais.
+  }
+}
+
 /** Sala hospedada nesta página. Só falta a cada tipo de host trazer os convidados. */
 export class LocalRoom {
   readonly room: Room;
   private readonly sweep: ReturnType<typeof setInterval>;
   private closed = false;
 
-  constructor(joinUrls: () => string[]) {
+  /** `fresh`: uma sala nova, em vez de retomar a última. */
+  constructor(joinUrls: () => string[], fresh = false) {
     this.room = new Room({
       saved: readSaved(STORAGE_KEY),
+      fresh,
       onSave: (saved) => {
         if (!this.closed) writeSaved(STORAGE_KEY, saved);
       },
