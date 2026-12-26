@@ -63,7 +63,8 @@ function attach(server: Server | null, host: string | boolean | undefined): void
         send: (message) => ws.send(JSON.stringify(message)),
         close: () => ws.close(),
       };
-      room.connect(connection);
+      // Neste host, o anfitrião é quem joga no próprio PC.
+      room.connect(connection, isLoopback(request.socket.remoteAddress));
       ws.on('message', (data) => room.receive(connection, data.toString()));
       ws.on('close', () => room.disconnect(connection));
       ws.on('error', () => ws.terminate());
@@ -73,6 +74,8 @@ function attach(server: Server | null, host: string | boolean | undefined): void
   const timer = setInterval(() => room.dropSilent(), 2_000);
   server.on('close', () => clearInterval(timer));
 }
+
+const isLoopback = (address = '') => /^(::1|(::ffff:)?127\.[\d.]+)$/.test(address);
 
 function readSaved(): string | null {
   try {

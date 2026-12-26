@@ -83,9 +83,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   color: var(--ink);
 }
 .home ::placeholder { color: var(--muted); opacity: 1; }
-.home .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
+.home .row, .menu .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
 .home .row input[type='number'] { width: 80px; }
-.home .row input[type='checkbox'] { flex: none; width: 24px; height: 24px; accent-color: var(--accent); }
+.home .row input[type='checkbox'], .menu .row input[type='checkbox'] { flex: none; width: 24px; height: 24px; accent-color: var(--accent); }
 .pairs.single { grid-template-columns: 1fr; }
 .pairs.single fieldset { grid-template-columns: 1fr 1fr; }
 .pairs.single legend { grid-column: 1 / -1; }
@@ -353,7 +353,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .result .primary, .result .secondary { width: 100%; min-height: 48px; }
 .result button + button { margin-top: 10px; }
 .menu { max-height: calc(100dvh - 16px); overflow-y: auto; }
-.menu .options { margin-bottom: 16px; }
+.menu .options, .menu .row { margin-bottom: 16px; }
 @media (max-height: 480px) {
   .menu { width: min(640px, calc(100vw - 32px)); padding: 14px 18px; }
   .menu .options { grid-template-columns: repeat(3, 1fr); }

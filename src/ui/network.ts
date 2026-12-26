@@ -10,6 +10,7 @@ import { deckPicker } from './deckPicker';
 import { describeChoice, gamePicker, seatGroups } from './gamePicker';
 import { openQrInvite } from './qrInvite';
 import type { AnyPort, GameTable } from './table';
+import { skipDealField } from './tableMenu';
 import { tableOf } from './tables';
 import { keepScreenOn } from './wakeLock';
 
@@ -98,6 +99,9 @@ export class NetworkGame {
         this.view = message.view;
         this.listener?.(message);
         return;
+      case 'skipDeal':
+        this.table?.skipDeal();
+        return;
       case 'error':
         if (this.table) this.table.showError(message.message);
         else this.lobby.showError(message.message);
@@ -123,6 +127,12 @@ export class NetworkGame {
       names: this.room!.seats.map((player, seat) => player?.name ?? `Jogador ${seat + 1}`),
       hideHands: false,
       finishLabel: 'Voltar para a sala',
+      deal: {
+        canSkip: this.room!.host,
+        always: this.room!.skipDeal,
+        skip: () => void this.client.send({ t: 'skipDeal' }),
+        setAlways: (on) => void this.client.send({ t: 'alwaysSkipDeal', on }),
+      },
       viewFor: () => this.view!,
       subscribe: (_seat, listener) => {
         this.listener = listener;
@@ -212,6 +222,7 @@ class Lobby {
   });
   private readonly game = h('div', { className: 'picker' });
   private gameKey = '';
+  private readonly skip = skipDealField((on) => this.trySend({ t: 'alwaysSkipDeal', on }));
   private room: RoomInfo | null = null;
   private readonly seats = h('div', { className: 'pairs' });
   private readonly message = h('p', { className: 'message', role: 'status' }, 'Conectando…');
@@ -241,6 +252,7 @@ class Lobby {
       h('label', { className: 'field' }, 'Seu nome', this.name),
       this.game,
       this.seats,
+      this.skip.field,
       this.message,
       this.start,
       deckPicker(),
@@ -274,6 +286,8 @@ class Lobby {
     const game = findGame(room.game)!;
     this.room = room;
     this.drawGame(room);
+    this.skip.field.hidden = !room.host;
+    this.skip.input.checked = room.skipDeal;
     const groups = seatGroups(game, seats.length);
     this.seats.replaceChildren(
       ...groups.map((group) =>

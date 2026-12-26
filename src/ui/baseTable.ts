@@ -13,6 +13,9 @@ export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
 /** Com mais atualizações que isto na fila, a mesa pula para o estado atual em vez de animar tudo. */
 const MAX_BACKLOG = 3;
 
+/** Quanto dura, no máximo, a soma das pausas entre um pacote de cartas e o seguinte, em ms. */
+const DEAL_PAUSES = 1_500;
+
 /** O índice ocupa 27% da largura da carta: com este passo, ele aparece inteiro. */
 const MIN_STEP = 0.29;
 /** Quanto de cada fileira da mão a de baixo deixa à vista, em alturas de carta. */
@@ -83,8 +86,17 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   /** null quando não há monte de embaralhar na mesa. */
   protected deck: DeckPose | null = null;
   protected deckSize = 0;
-  /** Durante a distribuição: ordem em que cada carta sai do monte, e em qual rodada. */
-  private deal: Map<string, { index: number; packet: number }> | null = null;
+  /** Durante a distribuição: ordem em que cada carta sai do monte, e quanto espera. */
+  private deal: Map<string, { index: number; delay: number }> | null = null;
+  /** Embaralhando ou dando as cartas. */
+  private dealing = false;
+  /** O anfitrião pulou o que está sendo animado. */
+  private skipped = false;
+  private stopWaiting = () => {};
+  private readonly skipButton = this.button('Pular animação', () => {
+    this.port.deal.skip();
+    this.skipDeal();
+  }, 'secondary');
   /** Última mão mostrada aberta, para as mesmas cartas virarem ao serem escondidas. */
   private shown: { seat: Seat; cards: readonly Card[] } = { seat: 0, cards: [] };
   private queue: SeatUpdate<Event, View>[] = [];
@@ -100,10 +112,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       (id, at) => this.drag(id, at),
     );
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
-    const menu = tableMenu(() => {
-      this.handStyle = currentHandStyle();
-      void this.layout();
-    });
+    const menu = tableMenu(
+      () => {
+        this.handStyle = currentHandStyle();
+        void this.layout();
+      },
+      () => this.port.deal,
+    );
     this.board = h(
       'div',
       { className: 'board' },
@@ -183,6 +198,15 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     if (!this.busy) this.status.textContent = message;
   }
 
+  skipDeal(): void {
+    // Quem está atrasado ainda vai chegar à animação que o anfitrião pulou.
+    if (!this.dealing && this.queue.length === 0) return;
+    this.skipped = true;
+    if (!this.dealing) return;
+    this.scene.finish();
+    this.stopWaiting();
+  }
+
   setPlayers(port: TablePort<Event, View, Action>, online: readonly boolean[]): void {
     this.port = port;
     this.online = online;
@@ -239,6 +263,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
         await this.play(update.events);
       }
     }
+    this.endDeal();
     if (this.closed) return;
     this.busy = false;
     const next = this.waitingFor(this.view);
@@ -327,14 +352,38 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   // ---- Monte ----
 
+  /** Daqui até as cartas estarem nas mãos, o anfitrião pode pular a animação. */
+  protected beginDeal(): void {
+    this.dealing = true;
+    if (this.port.deal.canSkip && !this.skipsDeal && !this.skipButton.isConnected) {
+      this.controls.append(this.skipButton);
+    }
+  }
+
+  private endDeal(): void {
+    this.dealing = this.skipped = false;
+    this.skipButton.remove();
+  }
+
+  private get skipsDeal(): boolean {
+    return this.skipped || this.port.deal.always;
+  }
+
+  /** Espera a animação terminar ou ser pulada. */
+  private untilSkipped(animation: Promise<void>): Promise<void> {
+    return Promise.race([animation, new Promise<void>((resolve) => (this.stopWaiting = resolve))]);
+  }
+
   protected async poseDeck(pose: DeckPose, ms: number): Promise<void> {
     if (this.closed) return;
     this.deck = pose;
-    await this.layout(ms);
+    if (this.dealing && this.skipsDeal) return;
+    await this.untilSkipped(this.layout(ms));
   }
 
   /** Junta `size` cartas no centro e embaralha. */
   protected async shuffleDeck(size: number): Promise<void> {
+    this.beginDeal();
     this.deckSize = size;
     await this.poseDeck({ kind: 'stack' }, 450);
     this.deckGathered();
@@ -352,18 +401,29 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   /** Distribui do topo do monte. A visão já tem as mãos; todas chegam viradas para baixo. */
   protected async dealCards(packets: readonly { seat: Seat; count: number }[]): Promise<void> {
+    this.beginDeal();
     this.deck = null;
+    if (this.skipsDeal) {
+      this.concealed = this.port.hideHands;
+      await this.layout(0);
+      this.endDeal();
+      return;
+    }
     this.deal = new Map();
     this.concealed = true;
+    // Com muitos pacotes, as pausas encolhem para a distribuição não se arrastar.
+    const pause = Math.min(90, DEAL_PAUSES / packets.length);
     const counts = this.view.handCounts.map(() => 0);
     packets.forEach(({ seat, count }, packet) => {
       for (let i = 0; i < count; i++) {
-        this.deal!.set(handKey(seat, counts[seat]!++), { index: this.deal!.size, packet });
+        const index = this.deal!.size;
+        this.deal!.set(handKey(seat, counts[seat]!++), { index, delay: index * 32 + packet * pause });
       }
     });
-    await this.layout(300);
+    await this.untilSkipped(this.layout(300));
     this.deal = null;
     this.concealed = this.port.hideHands;
+    this.endDeal();
   }
 
   // ---- Posições ----
@@ -520,7 +580,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
           rotation,
           scale,
           ...(card && { look: cardLook, tap: card }),
-          ...(dealt && { delay: dealt.index * 32 + dealt.packet * 90 }),
+          ...(dealt && { delay: dealt.delay }),
         });
       }
       if (own && !this.concealed) this.shown = { seat, cards: [...hand] };

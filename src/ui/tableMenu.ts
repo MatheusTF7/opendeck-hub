@@ -1,8 +1,19 @@
 import { h } from './dom';
+import type { DealControl } from './table';
 import { chooseHandStyle, currentHandStyle, HAND_STYLES } from './handLayout';
 
-/** Opções da mesa que só valem neste aparelho. `onHandStyle` avisa que a mão mudou de forma. */
-export function tableMenu(onHandStyle: () => void) {
+/** A escolha do anfitrião de nunca mostrar a animação de embaralhar e dar as cartas. */
+export function skipDealField(onChange: (on: boolean) => void) {
+  const input = h('input', { type: 'checkbox', name: 'skip-deal', onchange: () => onChange(input.checked) });
+  return { input, field: h('label', { className: 'row' }, 'Sempre pular a animação de dar as cartas', input) };
+}
+
+/**
+ * Opções da mesa. A forma da mão e a tela cheia só valem neste aparelho; `onHandStyle` avisa
+ * que a mão mudou. Pular a animação vale para todos e só aparece para o anfitrião.
+ */
+export function tableMenu(onHandStyle: () => void, deal: () => DealControl) {
+  const skip = skipDealField((on) => deal().setAlways(on));
   const fullscreen = h('button', {
     className: 'secondary',
     type: 'button',
@@ -45,6 +56,7 @@ export function tableMenu(onHandStyle: () => void) {
         ),
       ),
     ),
+    skip.field,
     fullscreen,
     h('button', { className: 'primary', type: 'button', onclick: () => dialog.close() }, 'Fechar'),
   );
@@ -64,6 +76,8 @@ export function tableMenu(onHandStyle: () => void) {
       title: 'Opções da mesa',
       onclick() {
         fullscreen.textContent = document.fullscreenElement ? 'Sair da tela cheia' : 'Tela cheia';
+        skip.field.hidden = !deal().canSkip;
+        skip.input.checked = deal().always;
         dialog.showModal();
       },
     },

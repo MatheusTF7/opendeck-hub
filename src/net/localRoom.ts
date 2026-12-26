@@ -35,7 +35,7 @@ export class LocalRoom {
       if (open) room.receive(connection, JSON.stringify(message));
       return open;
     };
-    room.connect(connection);
+    room.connect(connection, true);
     send({ t: 'hello', token: playerToken() });
     const heartbeat = setInterval(() => send({ t: 'ping' }), PING_MS);
     return {

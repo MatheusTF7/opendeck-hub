@@ -3,7 +3,8 @@ import { findGame } from '../games';
 import { h } from './dom';
 import { deckPicker } from './deckPicker';
 import { firstChoice, gamePicker, seatGroups } from './gamePicker';
-import { loadSession, newSession, type Session } from './session';
+import { alwaysSkipsDeal, loadSession, newSession, setAlwaysSkipDeal, type Session } from './session';
+import { skipDealField } from './tableMenu';
 import { tableOf } from './tables';
 
 const MAX_SEATS = 4;
@@ -25,6 +26,8 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
     h('input', { type: 'text', name: `seat${seat}`, placeholder: defaultName(seat), maxLength: 12, autocomplete: 'off' }),
   );
   const hide = h('input', { type: 'checkbox', name: 'hide', checked: true });
+  const skip = skipDealField(setAlwaysSkipDeal);
+  skip.input.checked = alwaysSkipsDeal();
 
   const picker = h('div', { className: 'picker' });
   const seats = h('div', { className: 'pairs' });
@@ -57,6 +60,7 @@ export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork, can
     picker,
     seats,
     h('label', { className: 'row' }, 'Esconder as cartas ao passar o celular', hide),
+    skip.field,
     h('button', { className: 'secondary', type: 'submit' }, 'Começar neste aparelho'),
   );
   form.addEventListener('submit', (event) => {

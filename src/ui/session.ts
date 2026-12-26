@@ -1,6 +1,7 @@
 import { checkSettings, Match, type AnyMatch } from '../core/match';
 import { randomSeed } from '../core/rng';
 import { findGame, restoreMatch } from '../games';
+import { readSaved, writeSaved } from '../net/storage';
 import type { GameChoice } from './gamePicker';
 import type { AnyPort } from './table';
 
@@ -35,14 +36,31 @@ function saveSession({ names, hideHands, match }: Session): void {
   }
 }
 
+const SKIP_KEY = 'skip-deal';
+/** Com um aparelho só, quem o usa é o anfitrião; a escolha vale para as próximas partidas. */
+export const alwaysSkipsDeal = () => readSaved(SKIP_KEY) === '1';
+export const setAlwaysSkipDeal = (on: boolean) => writeSaved(SKIP_KEY, on ? '1' : '0');
+
 export function localPort(session: Session, onExit: () => void): AnyPort {
   const { names, hideHands, match } = session;
   saveSession(session);
+  let always = alwaysSkipsDeal();
   return {
     seat: null,
     names,
     hideHands,
     finishLabel: 'Voltar ao início',
+    deal: {
+      canSkip: true,
+      get always() {
+        return always;
+      },
+      skip() {},
+      setAlways(on) {
+        always = on;
+        setAlwaysSkipDeal(on);
+      },
+    },
     viewFor: (seat) => match.viewFor(seat),
     subscribe: (seat, listener) => match.subscribe(seat, listener),
     send(seat, action) {

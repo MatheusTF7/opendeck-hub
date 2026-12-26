@@ -95,6 +95,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
   }
 
   private async joinDeck(position: number): Promise<void> {
+    this.beginDeal();
     await this.poseDeck({ kind: 'cut', position }, 200);
     await this.poseDeck({ kind: 'crossing', position }, 320);
     await this.poseDeck({ kind: 'joined', position }, 260);

@@ -16,7 +16,7 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 
 ## Organização
 
-- `src/core`: cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
+- `src/core`: modos de dar as cartas (`deal.ts`), cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
 - `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela, e `handLayout.ts` a mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa.
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`, ou `qrLink.ts` quando a apresentação é por QR code, no formato de `qrSignal.ts`); `WebHost` hospeda a sala na página do anfitrião.
@@ -36,6 +36,12 @@ Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), ent
 3. Crie a mesa, estendendo `BaseTable`, e registre em `src/ui/tables.ts`.
 
 A sala, a tela inicial, a reconexão e a partida salva funcionam sem mudanças.
+
+## Embaralhar e dar as cartas
+
+Em cada jogo, a regra **Dar as cartas** diz quantas vão por vez: todas juntas, de 1 em 1, de 3 em 3 ou de 5 em 5. O padrão é 5 no tressete, 3 na batidinha e 1 no buraco.
+
+O anfitrião pode tocar em **Pular animação** enquanto as cartas são dadas, ou ligar **Sempre pular a animação de dar as cartas** na sala ou no menu da mesa. As duas coisas valem para todos. Com `npm run host`, o anfitrião é quem joga no próprio PC.
 
 ## Jogar pelo site
 
@@ -106,7 +112,7 @@ O app é só para quem hospeda; os outros entram pelo navegador, com o QR code.
 - Ordem: 3, 2, A, K, J, Q, 7, 6, 5, 4 (o valete vence a dama). Sem trunfo.
 - Sentido anti-horário. É obrigatório seguir o naipe puxado, se tiver.
 - Ás vale 1 ponto; 3, 2, K, J e Q valem 1/3; a última vaza vale 1. Terços que sobram não contam: são 11 pontos por mão.
-- Todas as 40 cartas são distribuídas, de 5 em 5: 10 para cada um em mesa de 4, 20 em mesa de 2. Não há compra.
+- Todas as 40 cartas são distribuídas, de 5 em 5 (dá para mudar em **Dar as cartas**): 10 para cada um em mesa de 4, 20 em mesa de 2. Não há compra.
 - Vence quem chegar primeiro a 21 no fim de uma mão. Se os dois lados chegarem, vence a maior; empate leva a outra mão.
 
 Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tressete/rules.ts`).

@@ -1,4 +1,5 @@
 import { buildDeck, RANKS, sortCards, type Card } from '../../core/cards';
+import { packetSetting } from '../../core/deal';
 import { RuleError, type GameModule } from '../../core/match';
 import { splitIntoMelds, type Meld } from '../../core/melds';
 import { shuffle, type RngState } from '../../core/rng';
@@ -13,7 +14,11 @@ export interface BatidinhaConfig {
   lives: number;
   /** Quem avisou que está "na boa" pode bater com o descarte de outro, fora da vez. */
   cutIn: boolean;
+  /** Quantas cartas o carteador dá por vez (ver `core/deal.ts`). Só muda a animação. */
+  packet: number;
 }
+
+const PACKET = 3;
 
 export interface RoundResult {
   winner: Seat;
@@ -74,6 +79,7 @@ export interface BatidinhaView {
   round: number;
   direction: Direction;
   handSize: number;
+  packet: number;
   startLives: number;
   dealer: Seat;
   /** Quem precisa agir agora. */
@@ -272,13 +278,15 @@ export const batidinha: GameModule<BatidinhaConfig, BatidinhaState, BatidinhaEve
         { value: 0, label: 'Não pode' },
       ],
     },
+    packetSetting(PACKET),
   ],
-  configure: (seats, { handSize, lives, cutIn }) => ({
+  configure: (seats, { handSize, lives, cutIn, packet }) => ({
     seats,
     direction: 'ccw',
     handSize: handSize!,
     lives: lives!,
     cutIn: cutIn === 1,
+    packet: packet!,
   }),
 
   setup(config, rng) {
@@ -345,6 +353,8 @@ export const batidinha: GameModule<BatidinhaConfig, BatidinhaState, BatidinhaEve
       round: state.round,
       direction: config.direction,
       handSize: config.handSize,
+      // Partidas salvas antes desta regra não a têm.
+      packet: config.packet ?? PACKET,
       startLives: config.lives,
       dealer: state.dealer,
       turn,

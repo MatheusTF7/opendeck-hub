@@ -31,6 +31,8 @@ interface SavedRoom {
   settings: Settings;
   seats: (Player | null)[];
   match: string | null;
+  /** Não existe em salas salvas por versões anteriores. */
+  skipDeal?: boolean;
 }
 
 interface RoomOptions {
@@ -52,7 +54,8 @@ export class Room {
   private settings: Settings;
   private seats: (Player | null)[];
   private match: AnyMatch | null = null;
-  private readonly peers = new Map<Connection, { token: string | null; lastSeen: number }>();
+  private skipDeal = false;
+  private readonly peers = new Map<Connection, { token: string | null; lastSeen: number; isHost: boolean }>();
   private readonly now: () => number;
   private lastCheck: number;
 
@@ -66,8 +69,9 @@ export class Room {
     if (options.saved) this.restore(options.saved);
   }
 
-  connect(connection: Connection): void {
-    this.peers.set(connection, { token: null, lastSeen: this.now() });
+  /** `isHost`: a conexão vem do próprio aparelho que hospeda. */
+  connect(connection: Connection, isHost = false): void {
+    this.peers.set(connection, { token: null, lastSeen: this.now(), isHost });
   }
 
   disconnect(connection: Connection): void {
@@ -158,12 +162,29 @@ export class Room {
         this.save();
         return;
       }
+      case 'skipDeal':
+        this.requireHost(connection);
+        if (!this.match) return;
+        // Quem pediu já pulou na própria tela.
+        for (const [other, { token }] of this.peers) {
+          if (other !== connection && token) other.send({ t: 'skipDeal' });
+        }
+        return;
+      case 'alwaysSkipDeal':
+        this.requireHost(connection);
+        this.skipDeal = message.on === true;
+        this.changed();
+        return;
       case 'end':
         this.seatOf(token);
         this.match = null;
         this.changed();
         return;
     }
+  }
+
+  private requireHost(connection: Connection): void {
+    if (!this.peers.get(connection)?.isHost) throw new RuleError('Só o anfitrião pode pular a animação');
   }
 
   private sit(token: string, seat: unknown, name: unknown): void {
@@ -254,12 +275,21 @@ export class Room {
       (player) => player && { name: player.name, online: this.isOnline(player) },
     );
     const joinUrls = this.options.joinUrls?.() ?? [];
-    for (const [connection, { token }] of this.peers) {
+    for (const [connection, { token, isHost }] of this.peers) {
       if (!token) continue;
       const seat = this.seats.findIndex((player) => player?.token === token);
       connection.send({
         t: 'room',
-        room: { playing: this.match !== null, game: this.game.id, settings: this.settings, you: seat < 0 ? null : seat, seats, joinUrls },
+        room: {
+          playing: this.match !== null,
+          game: this.game.id,
+          settings: this.settings,
+          you: seat < 0 ? null : seat,
+          host: isHost,
+          skipDeal: this.skipDeal,
+          seats,
+          joinUrls,
+        },
       });
     }
   }
@@ -271,6 +301,7 @@ export class Room {
       settings: this.settings,
       seats: this.seats,
       match: this.match?.serialize() ?? null,
+      skipDeal: this.skipDeal,
     };
     this.options.onSave?.(JSON.stringify(saved));
   }
@@ -280,11 +311,13 @@ export class Room {
       const data = JSON.parse(saved) as SavedRoom;
       const game = findGame(data.game, this.games);
       if (data.version !== 4 || !game?.seatOptions.includes(data.seats.length)) return;
-      const settings = checkSettings(game, data.settings);
+      // Regras criadas depois de a sala ser salva entram com o padrão.
+      const settings = checkSettings(game, { ...defaultSettings(game), ...data.settings });
       const match = data.match === null ? null : restoreMatch(data.match, this.games);
       this.game = game;
       this.settings = settings;
       this.seats = data.seats;
+      this.skipDeal = data.skipDeal === true;
       if (match) this.host(match);
     } catch {
       // Arquivo corrompido: começa uma sala nova.

@@ -1,6 +1,17 @@
 import type { SeatUpdate } from '../core/match';
 import type { Seat } from '../core/table';
 
+/** Quem hospeda decide se a animação de embaralhar e dar as cartas aparece. */
+export interface DealControl {
+  /** Este aparelho é o do anfitrião. */
+  readonly canSkip: boolean;
+  /** Vale para todos: a animação nunca aparece. */
+  readonly always: boolean;
+  /** Esta mesa pulou a animação em andamento: avisa as outras. */
+  skip(): void;
+  setAlways(on: boolean): void;
+}
+
 /** De onde a mesa recebe a partida: deste aparelho ou de um host na rede. */
 export interface TablePort<Event, View, Action> {
   /** Lugar de quem usa este aparelho; null se ele passa de mão em mão. */
@@ -8,6 +19,7 @@ export interface TablePort<Event, View, Action> {
   readonly names: readonly string[];
   readonly hideHands: boolean;
   readonly finishLabel: string;
+  readonly deal: DealControl;
   viewFor(seat: Seat): View;
   subscribe(seat: Seat, listener: (update: SeatUpdate<Event, View>) => void): () => void;
   /** Lança RuleError se já for possível saber que a ação não vale. */
@@ -28,6 +40,8 @@ export interface GameTable {
   /** Reconexão: descarta o que faltava animar e mostra o estado atual. */
   sync(view: unknown): void;
   showError(message: string): void;
+  /** O anfitrião pulou a animação de embaralhar e dar as cartas. */
+  skipDeal(): void;
   /** Nomes e presença mudam durante a partida. */
   setPlayers(port: AnyPort, online: readonly boolean[]): void;
   close(): void;

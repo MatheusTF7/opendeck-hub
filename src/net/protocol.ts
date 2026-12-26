@@ -18,6 +18,10 @@ export type ClientMessage =
   | { t: 'setup'; game: string; seats: number; settings: Settings }
   | { t: 'start' }
   | { t: 'action'; action: unknown }
+  /** Só do anfitrião: pula, para todos, o embaralhar e o dar as cartas em andamento. */
+  | { t: 'skipDeal' }
+  /** Só do anfitrião: passa a pular sempre, ou volta a mostrar. */
+  | { t: 'alwaysSkipDeal'; on: boolean }
   /** Encerra a partida e volta todos para a sala. */
   | { t: 'end' };
 
@@ -26,6 +30,10 @@ export interface RoomInfo {
   game: string;
   settings: Settings;
   you: Seat | null;
+  /** Quem recebe esta mensagem é o anfitrião. */
+  host: boolean;
+  /** Ninguém vê a animação de embaralhar e dar as cartas. */
+  skipDeal: boolean;
   /** Um item por lugar da mesa; null se estiver vazio. */
   seats: ({ name: string; online: boolean } | null)[];
   /** Endereços para os outros entrarem; vazio se o host só atende o próprio aparelho. */
@@ -38,6 +46,8 @@ export type HostMessage =
   /** Estado completo: início da partida ou reconexão. */
   | { t: 'sync'; view: SeatView }
   | { t: 'update'; events: unknown[]; view: SeatView }
+  /** O anfitrião pulou a animação em andamento. */
+  | { t: 'skipDeal' }
   | { t: 'error'; message: string }
   /** O mesmo jogador abriu o jogo em outro lugar. */
   | { t: 'replaced' };

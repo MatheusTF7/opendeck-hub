@@ -13,7 +13,7 @@ import {
 } from './rules';
 
 const cards = (text: string) => (text ? text.split(' ') : []) as Card[];
-const base: BatidinhaConfig = { seats: 3, direction: 'ccw', handSize: 9, lives: 7, cutIn: true };
+const base: BatidinhaConfig = { seats: 3, direction: 'ccw', handSize: 9, lives: 7, cutIn: true, packet: 3 };
 
 /** Mesa montada à mão, na vez do lugar 1. */
 function table(hands: string[], overrides: Partial<BatidinhaState> = {}, config = {}): BatidinhaState {

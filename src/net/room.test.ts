@@ -11,8 +11,9 @@ class Phone implements Connection {
   constructor(
     private room: Room,
     readonly token: string,
+    isHost = false,
   ) {
-    room.connect(this);
+    room.connect(this, isHost);
     this.say({ t: 'hello', token });
   }
   send(message: HostMessage) {
@@ -166,6 +167,37 @@ describe('partida', () => {
     back.say({ t: 'action', action: { type: 'play', card: view.playable[0] } });
     expect(back.view.turn).toBe(2);
     expect(new Phone(new Room({ saved: '{"version":1' }), token(1)).info.playing).toBe(false);
+  });
+
+  test('só o anfitrião pula a animação, para todos os outros', () => {
+    const host = new Phone(room, token(0), true);
+    start();
+    host.say({ t: 'start' });
+    phones[1]!.say({ t: 'skipDeal' });
+    expect(phones[1]!.error).toContain('anfitrião');
+    phones[1]!.say({ t: 'alwaysSkipDeal', on: true });
+    expect(phones[1]!.info).toMatchObject({ host: false, skipDeal: false });
+    const skipped = (phone: Phone) => phone.inbox.filter(({ t }) => t === 'skipDeal').length;
+    expect(skipped(phones[2]!)).toBe(0);
+    host.say({ t: 'skipDeal' });
+    expect([host, ...phones.slice(1)].map(skipped)).toEqual([0, 1, 1, 1]);
+  });
+
+  test('pular sempre vale para a sala e continua depois de reabrir', () => {
+    const host = new Phone(room, token(0), true);
+    host.say({ t: 'alwaysSkipDeal', on: true });
+    expect(phones[2]!.info).toMatchObject({ host: false, skipDeal: true });
+    const again = new Phone(new Room({ saved }), token(0), true);
+    expect(again.info).toMatchObject({ host: true, skipDeal: true });
+  });
+
+  test('sala salva antes de uma regra nova continua, com o padrão dela', () => {
+    start();
+    const old = JSON.parse(saved);
+    delete old.settings.packet;
+    delete old.skipDeal;
+    const back = new Phone(new Room({ saved: JSON.stringify(old) }), token(2));
+    expect(back.info).toMatchObject({ playing: true, skipDeal: false, settings: { packet: 5 } });
   });
 
   test('encerrar volta todos para a sala, nos mesmos lugares', () => {

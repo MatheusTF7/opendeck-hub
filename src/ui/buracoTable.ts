@@ -1,6 +1,7 @@
 import { buildDeck, RANKS, rankOf, isJoker, sortCards, type Card } from '../core/cards';
 import { layMeld } from '../core/laidMelds';
-import { neighbor, type Seat } from '../core/table';
+import { dealOrder } from '../core/deal';
+import type { Seat } from '../core/table';
 import {
   canastaBonus,
   defaultConfig,
@@ -275,14 +276,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     await this.shuffleDeck(total + STOCK_SHOWN);
     if (this.closed) return;
     this.status.textContent = `${this.name(view.dealer)} dá as cartas`;
-    const seats = view.handCounts.length;
-    let seat = view.dealer;
-    await this.dealCards(
-      view.handCounts.map(() => {
-        seat = neighbor(seat, seats, view.direction);
-        return { seat, count: view.handCounts[seat]! };
-      }),
-    );
+    await this.dealCards(dealOrder(view.handCounts, view.dealer, view.direction, view.packet));
   }
 
   protected deckOrigins(): string[] {

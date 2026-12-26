@@ -1,6 +1,7 @@
 import { buildDeck, RANKS, type Card } from '../core/cards';
 import { arrange } from '../core/melds';
-import { neighbor, type Seat } from '../core/table';
+import { dealOrder } from '../core/deal';
+import type { Seat } from '../core/table';
 import type {
   BatidinhaAction,
   BatidinhaEvent,
@@ -17,7 +18,6 @@ import type { TablePort } from './table';
 const STOCK_TAP = 'stock';
 /** O monte tem até 104 cartas, mas só estas são desenhadas. */
 const STOCK_SHOWN = 14;
-const PACKET = 3;
 const stockKey = (index: number) => `stock-${index}`;
 
 export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, BatidinhaAction> {
@@ -110,16 +110,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     await this.shuffleDeck(total + STOCK_SHOWN);
     if (this.closed) return;
     this.status.textContent = `${this.name(view.dealer)} dá as cartas`;
-    const seats = view.handCounts.length;
-    const packets: { seat: Seat; count: number }[] = [];
-    for (let dealt = 0; dealt < view.handSize; dealt += PACKET) {
-      let seat = view.dealer;
-      for (let i = 0; i < seats; i++) {
-        seat = neighbor(seat, seats, view.direction);
-        if (view.handCounts[seat]! > 0) packets.push({ seat, count: PACKET });
-      }
-    }
-    await this.dealCards(packets);
+    await this.dealCards(dealOrder(view.handCounts, view.dealer, view.direction, view.packet));
   }
 
   protected deckOrigins(): string[] {

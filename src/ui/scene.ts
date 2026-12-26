@@ -138,6 +138,11 @@ export class CardScene {
     await wait(longest + duration);
   }
 
+  /** Leva já para o lugar final tudo o que está se movendo ou esperando a vez. */
+  finish(): void {
+    for (const animation of this.element.getAnimations({ subtree: true })) animation.finish();
+  }
+
   shake(card: Card): void {
     if (reducedMotion.matches) return;
     this.cards.get(card)?.element.animate(

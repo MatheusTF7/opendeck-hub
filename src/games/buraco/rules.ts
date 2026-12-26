@@ -1,5 +1,6 @@
 import { buildDeck, isJoker, RANKS, rankOf, sortCards, suitOf, type Card } from '../../core/cards';
 import { layMeld, type LaidMeld, type MeldRules } from '../../core/laidMelds';
+import { packetSetting } from '../../core/deal';
 import { RuleError, type GameModule } from '../../core/match';
 import { shuffle, type RngState } from '../../core/rng';
 import { neighbor, type Direction, type Seat } from '../../core/table';
@@ -35,6 +36,8 @@ export interface BuracoConfig {
   jokers: boolean;
   /** Fechado: para pegar o lixo, é preciso usar a carta de cima na hora. */
   closedPile: boolean;
+  /** Quantas cartas o carteador dá por vez (ver `core/deal.ts`). Só muda a animação. */
+  packet: number;
   canastaSize: number;
   bonus: {
     clean: number;
@@ -63,6 +66,7 @@ export const defaultConfig: Omit<BuracoConfig, 'seats'> = {
   manyWilds: true,
   jokers: false,
   closedPile: false,
+  packet: 1,
   canastaSize: 7,
   bonus: {
     clean: 200,
@@ -170,7 +174,7 @@ export interface BuracoView
   >,
   Pick<
     BuracoConfig,
-    'target' | 'direction' | 'closedPile' | 'sets' | 'manyWilds' | 'canastaSize' | 'mortoCount'
+    'target' | 'direction' | 'closedPile' | 'sets' | 'manyWilds' | 'canastaSize' | 'mortoCount' | 'packet'
   > {
   seat: Seat;
   stockCount: number;
@@ -520,8 +524,9 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
     yesNo('manyWilds', 'Curingas por jogo', 'Vários curingas', 'Um curinga', defaultConfig.manyWilds),
     yesNo('jokers', 'Cartas curinga', 'Os 2 e coringas', 'Só os 2', defaultConfig.jokers),
     yesNo('closedPile', 'Pegar o lixo', 'Lixo fechado', 'Lixo aberto', defaultConfig.closedPile),
+    packetSetting(defaultConfig.packet),
   ],
-  configure: (seats, { target, handSize, mortoCount, goOut, buried, falls, sets, manyWilds, jokers, closedPile }) => ({
+  configure: (seats, { target, handSize, mortoCount, goOut, buried, falls, sets, manyWilds, jokers, closedPile, packet }) => ({
     ...defaultConfig,
     seats,
     target: target!,
@@ -534,6 +539,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
     manyWilds: manyWilds === 1,
     jokers: jokers === 1,
     closedPile: closedPile === 1,
+    packet: packet!,
   }),
 
   setup(config, rng) {
@@ -610,6 +616,8 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       manyWilds: config.manyWilds,
       canastaSize: config.canastaSize,
       mortoCount: config.mortoCount,
+      // Partidas salvas antes desta regra não a têm.
+      packet: config.packet ?? defaultConfig.packet,
       dealer: state.dealer,
       turn: state.turn,
       stockCount: state.stock.length,

@@ -1,4 +1,5 @@
 import { buildDeck, rankOf, sortCards, type Card, type Rank } from '../../core/cards';
+import { packetSetting, packetsOf } from '../../core/deal';
 import { RuleError, type GameModule } from '../../core/match';
 import { cut, shuffle, type RngState } from '../../core/rng';
 import {
@@ -33,10 +34,10 @@ export const defaultConfig: Omit<TresseteConfig, 'seats' | 'dealPackets'> = {
 
 const PACKET = 5;
 
-/** Todas as cartas são distribuídas, de 5 em 5: 10 para cada um em mesa de 4, 20 em mesa de 2. */
-export function configFor(seats: number): TresseteConfig {
-  const rounds = buildDeck(defaultConfig.ranks).length / (seats * PACKET);
-  return { ...defaultConfig, seats, dealPackets: Array<number>(rounds).fill(PACKET) };
+/** Todas as cartas são distribuídas: 10 para cada um em mesa de 4, 20 em mesa de 2. */
+export function configFor(seats: number, packet = PACKET): TresseteConfig {
+  const handSize = buildDeck(defaultConfig.ranks).length / seats;
+  return { ...defaultConfig, seats, dealPackets: packetsOf(handSize, packet) };
 }
 
 /** Pontuação em terços de ponto, para nunca usar frações. */
@@ -220,8 +221,11 @@ export const tressete: GameModule<TresseteConfig, TresseteState, TresseteEvent, 
   name: 'Tressete',
   seatOptions: [2, 4],
   partners: true,
-  settings: [{ id: 'target', label: 'Pontos para vencer', default: defaultConfig.target, min: 1, max: 99 }],
-  configure: (seats, { target }) => ({ ...configFor(seats), target: target! }),
+  settings: [
+    { id: 'target', label: 'Pontos para vencer', default: defaultConfig.target, min: 1, max: 99 },
+    packetSetting(PACKET),
+  ],
+  configure: (seats, { target, packet }) => ({ ...configFor(seats, packet), target: target! }),
 
   setup(config, rng) {
     const state: TresseteState = {
