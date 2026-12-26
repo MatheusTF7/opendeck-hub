@@ -8,6 +8,7 @@ import {
   isCanasta,
   meldPoints,
   meldRules,
+  partnerOf,
   teamOf,
   type BuracoAction,
   type BuracoEvent,
@@ -94,12 +95,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return this.view.phase === 'gameOver';
   }
 
-  protected waitingFor({ phase, turn }: BuracoView): Seat | null {
-    return phase === 'draw' || phase === 'play' ? turn : null;
+  protected waitingFor({ phase, turn, asked }: BuracoView): Seat | null {
+    if (phase !== 'draw' && phase !== 'play') return null;
+    return asked === 'waiting' ? partnerOf(turn) : turn;
   }
 
   private get myTurn(): boolean {
-    return this.waitingFor(this.view) === this.view.seat;
+    // Responder ao parceiro não é ter a vez.
+    return this.view.turn === this.view.seat && this.waitingFor(this.view) === this.view.seat;
   }
 
   private get team(): Team {
@@ -174,11 +177,24 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'pickedUp':
           this.drawTable();
-          this.status.textContent = `${this.name(event.seat)} levantou as cartas. Agora a saída pede ${event.opening} pontos`;
+          this.status.textContent = event.failed
+            ? `${this.name(event.seat)} não saiu e levantou as cartas. Agora a saída pede ${event.opening} pontos`
+            : `${this.name(event.seat)} levantou as cartas para reorganizar`;
           // Na própria mão, cada carta volta com o próprio elemento.
           if (event.seat !== final.seat) this.incoming = { seat: event.seat, keys: event.cards };
-          await this.layout(420);
-          await this.pause(1_500);
+          if (event.failed) await this.stage(final, this.beforeDiscard(final, event.seat));
+          else await this.layout(420);
+          this.incoming = null;
+          await this.pause(event.failed ? 1_800 : 700);
+          break;
+        case 'asked':
+          // Sem isto, o aviso fica na tela até o parceiro responder.
+          if (event.late) {
+            await this.announce(`${this.name(event.seat)} perguntou depois de baixar: não pode bater`, 2_200);
+          }
+          break;
+        case 'answered':
+          await this.announce(`${this.name(event.seat)}: ${event.yes ? 'pode bater!' : 'não pode bater'}`, 1_600);
           break;
         case 'fino':
           this.drawTable();
@@ -259,6 +275,16 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return handCounts.map((other, i) => (i === seat ? count : other));
   }
 
+  /** Um descarte acabou de ir para o lixo; antes dele, a carta ainda estava na mão. */
+  private beforeDiscard(final: BuracoView, seat: Seat): Partial<BuracoView> {
+    return {
+      handCounts: this.withCount(final, seat, final.handCounts[seat]! + 1),
+      pile: final.pile.slice(0, -1),
+      pileCount: final.pileCount - 1,
+      ...(seat === final.seat && { hand: [...final.hand, final.pile.at(-1)!] }),
+    };
+  }
+
   private beforeMorto(final: BuracoView, seat: Seat): Partial<BuracoView> {
     return {
       handCounts: this.withCount(final, seat, 0),
@@ -293,6 +319,15 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   protected override get sortable(): boolean {
     return true;
+  }
+
+  /** Encerrar uma tentativa de sair custa pontos: aí, só pelo botão, que avisa. */
+  protected override dropArea(): Rect | null {
+    return this.myTurn && this.view.phase === 'play' && this.attempt === null ? this.areas!.piles : null;
+  }
+
+  protected override drop(card: Card): void {
+    this.send({ type: 'discard', card });
   }
 
   /** Alterna entre agrupar por naipe e por valor. */
@@ -457,17 +492,22 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   protected drawPrompt(): void {
     if (this.waitingFor(this.view) === null) return this.showResult();
     this.dialog.close();
-    const { phase, turn } = this.view;
+    const { phase, turn, asked, seat, canAsk } = this.view;
     if (this.concealed) {
-      this.status.textContent = `Vez de ${this.name(turn)}`;
+      this.status.textContent =
+        asked === 'waiting'
+          ? `${this.name(partnerOf(turn))}, ${this.name(turn)} pergunta: posso bater?`
+          : `Vez de ${this.name(turn)}`;
       this.controls.append(this.revealButton());
       return;
     }
-    if (!this.myTurn) {
+    if (asked === 'waiting') this.showQuestion();
+    else if (!this.myTurn) {
       this.status.textContent = `Esperando ${this.name(turn)} ${phase === 'draw' ? 'comprar' : 'jogar'}`;
     } else if (phase === 'draw') this.showDraw();
     else this.showPlay();
     if (this.picked.length === 0) {
+      if (canAsk && turn === seat) this.controls.append(this.askButton());
       this.controls.append(this.button('Organizar', () => this.organize(), 'secondary'));
     } else if (this.picked.length > 1) {
       this.controls.append(
@@ -476,6 +516,31 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           this.refresh();
         }, 'secondary'),
       );
+    }
+  }
+
+  private askButton(): HTMLButtonElement {
+    const button = this.button('', () => this.send({ type: 'ask' }), 'secondary');
+    button.ariaLabel = 'Perguntar ao parceiro: posso bater?';
+    // Em telas apertadas, só a forma curta cabe ao lado dos outros botões (ver style.css).
+    button.append(h('span', { className: 'long' }, 'Posso bater?'), h('span', { className: 'short' }, 'Bater?'));
+    return button;
+  }
+
+  private showQuestion(): void {
+    const { turn, seat } = this.view;
+    const partner = partnerOf(turn);
+    if (seat === partner) {
+      this.status.textContent = `${this.name(turn)} pergunta: posso bater?`;
+      this.controls.append(
+        this.button('Sim', () => this.send({ type: 'answer', yes: true })),
+        this.button('Não', () => this.send({ type: 'answer', yes: false }), 'secondary'),
+      );
+    } else {
+      this.status.textContent =
+        seat === turn
+          ? `Esperando ${this.name(partner)} responder se você pode bater`
+          : `${this.name(turn)} perguntou a ${this.name(partner)} se pode bater`;
     }
   }
 
@@ -508,13 +573,18 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   private showPlay(): void {
     const { picked, attempt } = this;
-    const { buried, opening } = this.view;
+    const { buried, opening, nextOpening, asked } = this.view;
     const forms = layMeld(picked, meldRules(this.view)) !== null;
     const accepted = this.someMeldAccepts;
     if (forms) this.controls.append(this.button('Baixar jogo', () => this.layDown()));
     const [only] = picked;
     if (attempt !== null) {
       if (picked.length === 0) this.controls.append(this.button('Levantar', () => this.send({ type: 'pickUp' }), 'secondary'));
+      else if (picked.length === 1) {
+        this.controls.append(
+          this.button('Encerrar sem sair', () => this.send({ type: 'discard', card: only! }), 'secondary'),
+        );
+      }
     } else if (picked.length === 1) {
       this.controls.append(this.button('Descartar', () => this.send({ type: 'discard', card: only! })));
     }
@@ -524,15 +594,19 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           ? `Saída: ${attempt} de ${opening[this.team]} pontos. Baixe mais ou levante as cartas`
           : buried[this.team]
             ? `Emburricado: baixe ${opening[this.team]} pontos em jogos, ou descarte`
-            : 'Baixe jogos ou descarte uma carta'
+            : asked === 'no'
+              ? 'Sem bater nesta vez: baixe jogos ou descarte'
+              : 'Baixe jogos ou descarte uma carta'
         : accepted
           ? this.hidden.ours
             ? 'Abra os seus jogos para juntar'
             : 'Toque no jogo marcado para juntar'
           : forms
             ? 'Essas cartas formam um jogo'
-            : picked.length === 1 && attempt === null
-              ? `Descartar ${cardText(only!)}?`
+            : picked.length === 1
+              ? attempt === null
+                ? `Descartar ${cardText(only!)}?`
+                : `Se descartar ${cardText(only!)} sem sair, a saída sobe para ${nextOpening}`
               : 'Ainda não formam um jogo';
   }
 

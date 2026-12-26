@@ -226,6 +226,13 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .card[data-look='selected'] .front { box-shadow: 0 0 0 3px var(--accent); }
 .card[data-look='target'] .side { box-shadow: 0 0 0 1px #a3aeb1, 0 0 0 4px var(--accent); }
 
+/* Onde soltar a carta arrastada para descartar. */
+.drop { position: absolute; z-index: 201; top: 0; left: 0; border: 2px dashed var(--accent); border-radius: 10px; pointer-events: none; }
+.drop[hidden] { display: none; }
+.drop.over { border-style: solid; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.drop span { position: absolute; left: 50%; top: 0; translate: -50% -50%; padding: 1px 8px; border-radius: 5px; background: var(--table-deep); color: var(--accent); font-size: 0.8125rem; font-weight: 650; white-space: nowrap; }
+.drop.over span { background: var(--accent); color: #1f1603; }
+
 .plate {
   position: absolute;
   z-index: 1;
@@ -295,6 +302,15 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   .buraco.wide .prompt { gap: 4px; padding-bottom: 6px; font-size: 0.8125rem; line-height: 1.2; }
   .buraco.wide .controls { flex-wrap: nowrap; gap: 6px; }
   .buraco.wide .controls button { min-height: 38px; padding-inline: 10px; }
+}
+
+/* Quatro botões na mesma linha: na compra, com "Posso bater?". */
+.buraco .controls:has(> :nth-child(4)) { gap: 6px; }
+.buraco .controls:has(> :nth-child(4)) button { padding-inline: 8px; }
+.controls .short { display: none; }
+@media (max-width: 359px), (max-height: 480px) {
+  .controls .long { display: none; }
+  .controls .short { display: inline; }
 }
 
 /* Rótulos sobre as cartas da mesa: canastras, tamanho do monte, do lixo e das mãos fechadas. */

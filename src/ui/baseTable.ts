@@ -1,6 +1,7 @@
 import type { Card } from '../core/cards';
 import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import type { Seat } from '../core/table';
+import type { Rect } from './buracoLayout';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, fanOf } from './handLayout';
@@ -20,6 +21,10 @@ const DEAL_PAUSES = 1_500;
 const MIN_STEP = 0.29;
 /** Quanto de cada fileira da mão a de baixo deixa à vista, em alturas de carta. */
 const ROW = 0.5;
+/** Quanto a carta arrastada para fora da mão fica acima do dedo, em alturas de carta. */
+const LIFT = 0.35;
+/** Folga em volta do lixo ao soltar uma carta, em larguras de carta. */
+const DROP_MARGIN = 0.3;
 
 /** O que toda visão de jogo de cartas precisa ter para a mesa comum funcionar. */
 export interface CardView extends SeatView {
@@ -77,7 +82,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected busy = false;
   /** A ordem que cada um deu à própria mão. Só existe neste aparelho. */
   protected readonly orders = new Map<Seat, Card[]>();
-  private dragging: { card: Card; x: number } | null = null;
+  /** `lifted`: já saiu da mão, a caminho do lixo, e segue o dedo. */
+  private dragging: { card: Card; at: Point; lifted: boolean } | null = null;
+  /** Mostra onde soltar a carta para descartar. */
+  private readonly dropMark = h('div', { className: 'drop', hidden: true, ariaHidden: 'true' }, h('span'));
   private geometry: Geometry | null = null;
   private handStyle = currentHandStyle();
   /** Ação enviada ao host, ainda sem resposta. */
@@ -110,6 +118,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.scene = new CardScene(
       (id) => this.tap(id),
       (id, at) => this.drag(id, at),
+      (dropped) => this.release(dropped),
     );
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
     const menu = tableMenu(
@@ -125,6 +134,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       h('header', {}, this.scoreBar, menu.button, exit),
       this.info,
       this.scene.element,
+      this.dropMark,
       ...this.plates,
       this.prompt,
       this.dialog,
@@ -195,7 +205,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   showError(message: string): void {
     this.awaiting = false;
-    if (!this.busy) this.status.textContent = message;
+    if (this.busy) return;
+    this.status.textContent = message;
+    // Um descarte recusado volta para a mão.
+    if (this.dragging) this.returnToHand();
   }
 
   skipDeal(): void {
@@ -329,14 +342,70 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return [...known, ...hand.filter((card) => !known.includes(card))];
   }
 
-  private drag(id: string, at: Point | null): void {
+  /** Onde soltar uma carta da mão para descartar; null quando não se pode descartar. */
+  protected dropArea(_geometry: Geometry): Rect | null {
+    return null;
+  }
+
+  /** Uma carta da mão foi solta sobre o lixo. */
+  protected drop(_card: Card): void {}
+
+  private activeDropArea(geometry: Geometry): Rect | null {
+    return this.busy || this.awaiting || this.concealed ? null : this.dropArea(geometry);
+  }
+
+  /** O centro da carta arrastada, e não o dedo, é que precisa estar sobre o lixo. */
+  private overDrop({ x, y, width, height }: Rect, { cardWidth, cardHeight }: Geometry): boolean {
+    if (!this.dragging?.lifted) return false;
+    const { at } = this.dragging;
+    const cardY = at.y - LIFT * cardHeight;
+    const margin = DROP_MARGIN * cardWidth;
+    return at.x >= x - margin && at.x <= x + width + margin && cardY >= y - margin && cardY <= y + height + margin;
+  }
+
+  private drawDropMark(geometry: Geometry): void {
+    const area = this.dragging && this.activeDropArea(geometry);
+    this.dropMark.hidden = !area;
+    if (!area) return;
+    const over = this.overDrop(area, geometry);
+    this.dropMark.classList.toggle('over', over);
+    this.dropMark.firstElementChild!.textContent = over ? 'Solte para descartar' : 'Descartar aqui';
+    Object.assign(this.dropMark.style, {
+      translate: `${area.x}px ${area.y}px`,
+      width: `${area.width}px`,
+      height: `${area.height}px`,
+    });
+  }
+
+  private returnToHand(): void {
+    this.dragging = null;
+    if (!this.busy) void this.layout(150);
+  }
+
+  private release(dropped: boolean): void {
+    const { dragging, geometry } = this;
+    if (!dragging) return;
+    const area = geometry && this.activeDropArea(geometry);
+    if (!dropped || !area || !this.overDrop(area, geometry)) return this.returnToHand();
+    // A carta espera onde foi solta: a resposta a leva para o lixo ou, se recusada, para a mão.
+    this.dropMark.hidden = true;
+    this.drop(dragging.card);
+  }
+
+  private drag(id: string, at: Point): void {
     if (!this.sortable) return;
     const hand = this.ownHand();
     const card = id as Card;
-    if (!at || this.busy || this.concealed || !this.geometry || !hand.includes(card)) {
-      if (!this.dragging) return;
-      this.dragging = null;
-      if (!this.busy) void this.layout(150);
+    if (this.busy || this.concealed || !this.geometry || !hand.includes(card)) {
+      if (this.dragging) this.returnToHand();
+      return;
+    }
+    const { width, height, cardWidth } = this.geometry;
+    const lifted =
+      at.y < height - this.handHeight(width, cardWidth) - 16 && this.activeDropArea(this.geometry) !== null;
+    if (lifted) {
+      this.dragging = { card, at, lifted };
+      void this.layout(60);
       return;
     }
     const pose = this.handPose(this.geometry, this.view.seat, hand.length);
@@ -346,7 +415,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     const others = hand.filter((other) => other !== card);
     others.splice(slot, 0, card);
     this.orders.set(this.view.seat, others);
-    this.dragging = { card, x: at.x };
+    this.dragging = { card, at, lifted };
     void this.layout(90);
   }
 
@@ -438,6 +507,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected async layout(ms = MOVE_MS): Promise<void> {
     if (this.closed) return;
     const geometry = (this.geometry = this.measure());
+    this.drawDropMark(geometry);
     if (!this.deck) return this.scene.render(this.place(geometry), ms);
     const from = this.deckOrigins();
     const pile = deckPlacements(this.deck, this.deckSize, geometry.center, geometry.cardWidth);
@@ -558,6 +628,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected hands(geometry: Geometry, { look, origin }: HandOptions): Placement[] {
     const hand = this.ownHand();
     const placements: Placement[] = [];
+    let lifted: Placement | null = null;
     this.view.handCounts.forEach((count, seat) => {
       const own = seat === this.view.seat;
       const pose = this.handPose(geometry, seat, count);
@@ -568,24 +639,28 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
         const dealt = this.deal?.get(key);
         const { look: cardLook, raise = 0 } = card ? look(card) : {};
         const dragged = card !== null && card === this.dragging?.card ? this.dragging : null;
-        placements.push({
+        const placement: Placement = {
           key: card ?? key,
           from: dealt
             ? deckKey(this.deckSize - 1 - dealt.index)
             : (origin?.(seat, i, card) ??
               (card ? key : seat === this.shown.seat ? this.shown.cards[i] : undefined)),
           card,
-          x: dragged?.x ?? x,
+          x: dragged?.at.x ?? x,
           y: y - (dragged ? 0.1 : raise) * geometry.cardHeight,
           rotation,
           scale,
           ...(card && { look: cardLook, tap: card }),
           ...(dealt && { delay: dealt.delay }),
-        });
+        };
+        if (dragged?.lifted) {
+          lifted = { ...placement, y: dragged.at.y - LIFT * geometry.cardHeight, rotation: 0 };
+        } else placements.push(placement);
       }
       if (own && !this.concealed) this.shown = { seat, cards: [...hand] };
     });
-    return placements;
+    // Fora da mão, a carta passa por cima de todas.
+    return lifted ? [...placements, lifted] : placements;
   }
 
   protected pause(ms: number): Promise<void> {

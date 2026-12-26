@@ -12,6 +12,7 @@ import {
   isWild,
   meldPoints,
   meldRules,
+  partnerOf,
   teamOf,
   type BuracoConfig,
   type BuracoState,
@@ -288,26 +289,120 @@ describe('buraco de 15 cartas, sem mortos', () => {
     act(state, 1, meld('AS AH AD'));
     act(state, 1, meld('KS KH KD'));
     expect(state).toMatchObject({ buried: [false, true], laid: [false, false, false, false] });
-    expect(() => act(structuredClone(state), 1, { type: 'discard', card: '4C' })).toThrow('faltam 25');
     expect(act(state, 1, meld('9S 10S JS'))).toMatchObject([{ type: 'melded' }, { type: 'opened', points: 105 }]);
     act(state, 1, { type: 'discard', card: '4C' });
     // O parceiro já pode baixar, e a carta única que sobrou é anunciada.
     expect(state).toMatchObject({ buried: [false, false], turn: 2, hands: { 1: ['5D'] } });
   });
 
-  test('sem os pontos, levanta as cartas e a saída sobe: 120, 150, 180', () => {
+  test('levanta as cartas para reorganizar quantas vezes quiser, sem a saída subir', () => {
     const state = play('AS AH AD 4C 5D', buried());
     const hand = [...state.hands[1]!];
-    for (const opening of [120, 150, 180]) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       act(state, 1, meld('AS AH AD'));
       expect(act(state, 1, { type: 'pickUp' })).toEqual([
-        { type: 'pickedUp', seat: 1, cards: cards('AS AH AD'), opening },
+        { type: 'pickedUp', seat: 1, cards: cards('AS AH AD'), opening: 100, failed: false },
       ]);
-      expect(state).toMatchObject({ melds: [[], []], opening: [100, opening], phase: 'play' });
+      expect(state).toMatchObject({ melds: [[], []], opening: [100, 100], phase: 'play' });
       expect(state.hands[1]).toEqual(hand);
     }
     expect(() => act(state, 1, { type: 'pickUp' })).toThrow('levantar');
+    // Encerrar a vez sem nada na mesa também não custa.
     act(state, 1, { type: 'discard', card: '4C' });
+    expect(state.opening).toEqual([100, 100]);
+  });
+
+  test('encerra a vez sem os pontos: as cartas voltam e a saída sobe para 120, 150, 180', () => {
+    const state = play('AS AH AD 4C 5D 6H', buried());
+    for (const [opening, card] of [[120, '4C'], [150, '5D'], [180, '6H']] as const) {
+      Object.assign(state, { phase: 'play', turn: 1 });
+      act(state, 1, meld('AS AH AD'));
+      expect(buraco.viewFor(state, 1).nextOpening).toBe(opening);
+      expect(act(state, 1, { type: 'discard', card }).slice(0, 2)).toEqual([
+        { type: 'pickedUp', seat: 1, cards: cards('AS AH AD'), opening, failed: true },
+        { type: 'discarded', seat: 1, card },
+      ]);
+      expect(state).toMatchObject({ melds: [[], []], opening: [100, opening], before: null, turn: 2 });
+      expect(state.hands[1]).toEqual(expect.arrayContaining(cards('AS AH AD')));
+      expect(state.hands[1]).not.toContain(card);
+    }
+  });
+
+  test('levantar permite trocar o 2 de um jogo fraco para um par de ases', () => {
+    const state = play('4S 5S 2H AS AH KS KH KD QS QH QD 7C', buried());
+    act(state, 1, meld('4S 5S 2H'));
+    act(state, 1, meld('KS KH KD'));
+    act(state, 1, meld('QS QH QD'));
+    act(state, 1, { type: 'pickUp' });
+    act(state, 1, meld('AS AH 2H'));
+    act(state, 1, meld('KS KH KD'));
+    expect(act(state, 1, meld('QS QH QD'))).toMatchObject([{ type: 'melded' }, { type: 'opened', points: 100 }]);
+    // Depois de sair, nada mais se levanta.
+    expect(() => act(state, 1, { type: 'pickUp' })).toThrow('levantar');
+  });
+
+  test('fora do emburricado, carta baixada não volta', () => {
+    const state = play('AS AH AD 4C 5D');
+    act(state, 1, meld('AS AH AD'));
+    expect(() => act(state, 1, { type: 'pickUp' })).toThrow('levantar');
+  });
+
+  test('posso bater? sim: bate, ou não, como quiser', () => {
+    const state = play('4S 5S 6S KD 9C', { phase: 'draw', stock: cards('3H 8C') });
+    expect(buraco.viewFor(state, 1).canAsk).toBe(true);
+    expect(act(state, 1, { type: 'ask' })).toEqual([{ type: 'asked', seat: 1, late: false }]);
+    expect(() => act(state, 1, { type: 'draw' })).toThrow('Espere');
+    for (const seat of [0, 1, 2]) expect(() => act(state, seat, { type: 'answer', yes: true })).toThrow('Ninguém');
+    expect(() => act(state, 3, { type: 'answer' })).toThrow('inválida');
+    expect(act(state, 3, { type: 'answer', yes: true })).toEqual([{ type: 'answered', seat: 3, yes: true }]);
+    expect(() => act(state, 1, { type: 'ask' })).toThrow('já perguntou');
+    act(state, 1, { type: 'draw' });
+    act(state, 1, meld('4S 5S 6S'));
+    // Sem condições de bater, a vez termina normalmente, e a próxima começa sem pergunta.
+    act(state, 1, { type: 'discard', card: 'KD' });
+    expect(state).toMatchObject({ turn: 2, asked: null });
+
+    const out = play('KD KH KS 9C');
+    act(out, 1, { type: 'ask' });
+    act(out, 3, { type: 'answer', yes: true });
+    act(out, 1, meld('KD KH KS'));
+    act(out, 1, { type: 'discard', card: '9C' });
+    expect(out).toMatchObject({ asked: null, last: { winner: 1 } });
+  });
+
+  test('posso bater? não: precisa terminar a vez com carta na mão', () => {
+    const state = play('KD KH KS 9C');
+    act(state, 1, { type: 'ask' });
+    act(state, 3, { type: 'answer', yes: false });
+    expect(() => act(structuredClone(state), 1, meld('KD KH KS'))).toThrow('não pode bater');
+    act(state, 1, { type: 'discard', card: '9C' });
+    expect(state).toMatchObject({ phase: 'draw', turn: 2, asked: null });
+  });
+
+  test('posso bater? depois de baixar cartas vale como um não, sem o parceiro responder', () => {
+    const state = play('4S 5S 6S KD KH KS 9C');
+    act(state, 1, meld('4S 5S 6S'));
+    expect(act(state, 1, { type: 'ask' })).toEqual([{ type: 'asked', seat: 1, late: true }]);
+    expect(() => act(state, 3, { type: 'answer', yes: true })).toThrow('Ninguém');
+    expect(() => act(structuredClone(state), 1, meld('KD KH KS'))).toThrow('não pode bater');
+    act(state, 1, { type: 'discard', card: '9C' });
+    expect(state).toMatchObject({ turn: 2, asked: null, showed: false });
+
+    // Levantar as cartas da saída não desfaz: o parceiro já viu o jogo.
+    const lifted = play('AS AH AD 4C 5D', buried());
+    act(lifted, 1, meld('AS AH AD'));
+    act(lifted, 1, { type: 'pickUp' });
+    expect(act(lifted, 1, { type: 'ask' })).toMatchObject([{ late: true }]);
+  });
+
+  test('posso bater? só em duplas, na própria vez, e antes de restar uma carta', () => {
+    expect(() => act(play('KD 9C'), 2, { type: 'ask' })).toThrow('vez');
+    expect(() => act(play('KD'), 1, { type: 'ask' })).toThrow('uma carta só');
+    // De fino, dá para perguntar antes de comprar.
+    act(play('KD', { phase: 'draw' }), 1, { type: 'ask' });
+    const pair = buraco.setup({ ...local, seats: 2 }, seedFrom(3));
+    expect(buraco.viewFor(pair, 1).canAsk).toBe(false);
+    expect(() => act(pair, 1, { type: 'ask' })).toThrow('duplas');
   });
 
   test('emburricado não bate sem sair, mesmo baixando tudo', () => {
@@ -321,8 +416,9 @@ describe('buraco de 15 cartas, sem mortos', () => {
     const state = play('AS AH 4C', { ...buried(), phase: 'draw', pile: cards('3S AD') }, { closedPile: true });
     act(state, 1, { type: 'take', cards: cards('AS AH') });
     expect(state.hands[1]).toEqual(cards('4C 3S'));
+    expect(() => act(state, 1, { type: 'discard', card: '4C' })).toThrow('devolver o lixo');
     act(state, 1, { type: 'pickUp' });
-    expect(state).toMatchObject({ phase: 'draw', pile: cards('3S AD'), opening: [100, 120] });
+    expect(state).toMatchObject({ phase: 'draw', pile: cards('3S AD'), opening: [100, 100] });
     expect(state.hands[1]).toEqual(cards('AS AH 4C'));
   });
 
@@ -355,6 +451,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
 /** Jogador simples: baixa tudo o que achar e descarta ao acaso. Só usa a visão do lugar. */
 function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
   const { hand } = view;
+  if (view.canAsk && nextInt(rng, 5) === 0) return [{ type: 'ask' }];
   const options: unknown[] = [];
   if (view.phase === 'draw') {
     const rules = meldRules(view);
@@ -388,7 +485,7 @@ function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
       }),
     ),
   );
-  return [...options, { type: 'pickUp' }, ...discards];
+  return [...options, ...(nextInt(rng, 2) ? [{ type: 'pickUp' }, ...discards] : [...discards, { type: 'pickUp' }])];
 }
 
 describe('partidas simuladas', () => {
@@ -417,6 +514,10 @@ describe('partidas simuladas', () => {
         });
         if (state.phase === 'roundOver') {
           match.dispatch(0, { type: 'nextRound' });
+          continue;
+        }
+        if (state.asked === 'waiting') {
+          match.dispatch(partnerOf(state.turn), { type: 'answer', yes: nextInt(rng, 2) === 0 });
           continue;
         }
         const played = choose(match.viewFor(state.turn), rng).some((action) => {

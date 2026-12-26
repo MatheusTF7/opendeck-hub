@@ -9,6 +9,7 @@ import type {
   RoundResult,
 } from '../games/batidinha/rules';
 import { BaseTable, handKey, type Geometry } from './baseTable';
+import type { Rect } from './buracoLayout';
 import { preloadArt } from './cardArt';
 import { deckKey } from './deck';
 import { h } from './dom';
@@ -125,6 +126,16 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
 
   protected override get sortable(): boolean {
     return true;
+  }
+
+  protected override dropArea({ center, cardWidth, cardHeight }: Geometry): Rect | null {
+    if (!this.myTurn || this.view.phase !== 'discard') return null;
+    const [width, height] = [cardWidth * 1.2, cardHeight * 1.15];
+    return { x: center.x + cardWidth * 0.62 - width / 2, y: center.y - height / 2, width, height };
+  }
+
+  protected override drop(card: Card): void {
+    this.send({ type: 'discard', card });
   }
 
   private organize(): void {

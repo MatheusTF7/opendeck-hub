@@ -66,8 +66,15 @@ export class CardScene {
   readonly element = h('div', { className: 'scene' });
   private readonly cards = new Map<string, CardElement>();
 
-  /** `onDrag` recebe a posição do dedo na mesa, e null ao soltar. */
-  constructor(onTap: (id: string) => void, onDrag: (id: string, at: Point | null) => void) {
+  /**
+   * `onDrag` recebe a posição do dedo na mesa. `onRelease` encerra o arraste; `dropped` é falso
+   * quando foi o sistema que o interrompeu, e não quem joga que soltou.
+   */
+  constructor(
+    onTap: (id: string) => void,
+    onDrag: (id: string, at: Point) => void,
+    onRelease: (dropped: boolean) => void,
+  ) {
     const idOf = (event: Event) =>
       (event.target as Element).closest<HTMLElement>('[data-tap]')?.dataset.tap;
     let dragged = false;
@@ -92,7 +99,7 @@ export class CardScene {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', end);
         window.removeEventListener('pointercancel', end);
-        if (dragged) onDrag(id, null);
+        if (dragged) onRelease(next.type === 'pointerup');
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', end);
