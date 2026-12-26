@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-web/
+.wrangler/
+*.log
+.claude/settings.local.json
+card-games-hub-vue3/
