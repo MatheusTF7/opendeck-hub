@@ -1,16 +1,32 @@
 import './style.css';
 import { renderHome } from './ui/home';
-import type { Session } from './ui/session';
+import { NetworkGame } from './ui/network';
+import { localPort, type Session } from './ui/session';
 import { TresseteTable } from './ui/tresseteTable';
 
 const root = document.querySelector<HTMLElement>('#app')!;
+/** Está no QR code, e mantém o jogador na sala se a página recarregar. */
+const NETWORK_HASH = '#rede';
 
 function showHome(): void {
-  renderHome(root, showTable);
+  history.replaceState(null, '', location.pathname + location.search);
+  renderHome(root, { onLocal: showTable, onNetwork: showNetwork });
 }
 
 function showTable(session: Session): void {
-  new TresseteTable(root, session, showHome);
+  const table = new TresseteTable(
+    root,
+    localPort(session, () => {
+      table.close();
+      showHome();
+    }),
+  );
 }
 
-showHome();
+function showNetwork(): void {
+  history.replaceState(null, '', NETWORK_HASH);
+  new NetworkGame(root, showHome);
+}
+
+if (location.hash === NETWORK_HASH) showNetwork();
+else showHome();

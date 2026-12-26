@@ -13,14 +13,22 @@ import { preloadArt } from './cardArt';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { CardScene, MOVE_MS, SUIT_NAME, SUIT_SYMBOL, type Placement, type Point } from './scene';
-import { clearSession, saveSession, type Session } from './session';
+import type { TablePort } from './session';
 
 const SEATS = 4;
 const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
 const wonKey = (team: Team, index: number) => `won-${team}-${index}`;
 const THIRDS = ['', ' e ⅓', ' e ⅔'];
 
-/** Mesa do tressete em um único aparelho: a visão gira para quem tem a vez. */
+type Update = SeatUpdate<TresseteEvent, TresseteView>;
+
+/** Com mais atualizações que isto na fila, a mesa pula para o estado atual em vez de animar tudo. */
+const MAX_BACKLOG = 3;
+
+/**
+ * Mesa do tressete. Em rede, a visão é sempre a do lugar deste aparelho;
+ * com um aparelho só, ela gira para quem tem a vez.
+ */
 export class TresseteTable {
   private readonly scene = new CardScene((card) => this.tapCard(card));
   private readonly scoreBar = h('div', { className: 'score' });
@@ -52,15 +60,18 @@ export class TresseteTable {
   private selected: Card | null = null;
   private concealed = false;
   private busy = false;
+  /** Ação enviada ao host, ainda sem resposta. */
+  private awaiting = false;
+  private queue: Update[] = [];
   private closed = false;
+  private online: readonly boolean[] = [];
   private cutPosition = 20;
 
   constructor(
     root: HTMLElement,
-    private readonly session: Session,
-    private readonly onExit: () => void,
+    private port: TablePort,
   ) {
-    const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.exit() }, 'Sair');
+    const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
     this.prompt.append(this.status, this.controls);
     this.board = h(
       'div',
@@ -74,11 +85,10 @@ export class TresseteTable {
     );
     // Esc não pode fechar o resultado: sem ele não há como seguir.
     this.dialog.addEventListener('cancel', (event) => event.preventDefault());
-    this.view = session.match.viewFor(0);
+    this.view = port.viewFor(port.seat ?? 0);
     root.replaceChildren(this.board);
-    saveSession(session);
     preloadArt(buildDeck(defaultConfig.ranks));
-    this.join(this.view.turn);
+    this.join(port.seat ?? this.view.turn);
     this.resize.observe(this.board);
     void this.open();
   }
@@ -87,17 +97,40 @@ export class TresseteTable {
     if (this.view.phase === 'cut') {
       this.busy = true;
       await this.shuffle();
-      if (this.closed) return;
-      this.busy = false;
     }
-    this.refresh();
+    await this.pump();
   }
 
-  private exit(): void {
+  close(): void {
     this.closed = true;
     this.unsubscribe();
     this.resize.disconnect();
-    this.onExit();
+  }
+
+  get seat(): Seat {
+    return this.view.seat;
+  }
+
+  get isOver(): boolean {
+    return this.view.phase === 'gameOver';
+  }
+
+  /** Reconexão: descarta o que faltava animar e mostra o estado atual. */
+  sync(view: TresseteView): void {
+    this.queue = [];
+    this.enqueue({ events: [], view });
+  }
+
+  showError(message: string): void {
+    this.awaiting = false;
+    if (!this.busy) this.status.textContent = message;
+  }
+
+  /** Nomes e presença mudam durante a partida, quando alguém cai ou assume um lugar. */
+  setPlayers(port: TablePort, online: readonly boolean[]): void {
+    this.port = port;
+    this.online = online;
+    this.drawPlates();
   }
 
   private sitAt(seat: Seat): void {
@@ -107,30 +140,56 @@ export class TresseteTable {
 
   private join(seat: Seat): void {
     this.unsubscribe();
-    this.unsubscribe = this.session.match.subscribe(seat, (update) => void this.animate(update));
-    this.view = this.session.match.viewFor(seat);
-    this.trick = this.view.trick;
-    this.won = [...this.view.tricksWon];
+    this.unsubscribe = this.port.subscribe(seat, (update) => this.enqueue(update));
+    this.jumpTo(this.port.viewFor(seat));
+  }
+
+  private jumpTo(view: TresseteView): void {
+    this.view = view;
+    this.trick = view.trick;
+    this.won = [...view.tricksWon];
     this.selected = null;
-    this.concealed = this.session.hideHands && this.view.phase !== 'handOver';
+    this.awaiting = false;
+    this.concealed = this.port.hideHands && view.phase !== 'handOver';
   }
 
   private send(action: TresseteAction): void {
-    if (this.busy) return;
+    if (this.busy || this.awaiting) return;
+    this.awaiting = true;
     try {
-      this.session.match.dispatch(this.view.seat, action);
+      this.port.send(this.view.seat, action);
     } catch (error) {
       if (!(error instanceof RuleError)) throw error;
-      this.status.textContent = error.message;
-      return;
+      this.showError(error.message);
     }
-    if (this.view.phase === 'gameOver') clearSession();
-    else saveSession(this.session);
   }
 
-  private async animate({ events, view }: SeatUpdate<TresseteEvent, TresseteView>): Promise<void> {
+  private enqueue(update: Update): void {
+    this.queue.push(update);
+    if (!this.busy) void this.pump();
+  }
+
+  private async pump(): Promise<void> {
     this.busy = true;
+    while (this.queue.length > 0 && !this.closed) {
+      const update = this.queue.length > MAX_BACKLOG ? this.queue.at(-1)! : this.queue.shift()!;
+      if (this.queue.length > MAX_BACKLOG) {
+        this.queue = [];
+        this.jumpTo(update.view);
+      } else if (update.events.length === 0) this.jumpTo(update.view);
+      else await this.animate(update);
+    }
+    if (this.closed) return;
+    this.busy = false;
+    const { view } = this;
+    const passing = this.port.seat === null && (view.phase === 'cut' || view.phase === 'play');
+    if (passing && view.turn !== view.seat) this.sitAt(view.turn);
+    else this.refresh();
+  }
+
+  private async animate({ events, view }: Update): Promise<void> {
     this.view = view;
+    this.awaiting = false;
     this.selected = null;
     this.status.textContent = '';
     this.controls.replaceChildren();
@@ -146,11 +205,6 @@ export class TresseteTable {
         await wait(300);
       } else if (event.type === 'trickWon') await this.collectTrick(event.seat);
     }
-    if (this.closed) return;
-    this.busy = false;
-    const playing = view.phase === 'cut' || view.phase === 'play';
-    if (playing && (view.turn !== view.seat || view.phase === 'cut')) this.sitAt(view.turn);
-    else this.refresh();
   }
 
   // ---- Sequências de animação ----
@@ -162,6 +216,8 @@ export class TresseteTable {
   }
 
   private async shuffle(): Promise<void> {
+    // Em rede, outra pessoa pode ter tocado em "Próxima mão".
+    this.dialog.close();
     this.drawTable();
     this.status.textContent = `${this.name(this.view.dealer)} embaralha as cartas`;
     this.deckSize = this.view.deckCount;
@@ -198,7 +254,7 @@ export class TresseteTable {
     });
     await this.layout(300);
     this.deal = null;
-    this.concealed = this.session.hideHands;
+    this.concealed = this.port.hideHands;
   }
 
   private async collectTrick(winner: Seat): Promise<void> {
@@ -219,7 +275,7 @@ export class TresseteTable {
   }
 
   private tapCard(card: Card): void {
-    if (this.busy || this.concealed || !this.view.hand.includes(card)) return;
+    if (this.busy || this.awaiting || this.concealed || !this.view.hand.includes(card)) return;
     if (!this.view.playable.includes(card)) {
       this.scene.shake(card);
       const lead = this.trick[0];
@@ -238,7 +294,7 @@ export class TresseteTable {
   // ---- Textos e controles ----
 
   private name(seat: Seat): string {
-    return this.session.names[seat]!;
+    return this.port.names[seat]!;
   }
 
   private teamName(team: Team): string {
@@ -259,16 +315,25 @@ export class TresseteTable {
       ),
     );
     this.info.textContent = `Mão ${view.handNumber}, até ${view.target} pontos. Carteador: ${this.name(view.dealer)}`;
-    this.plates.forEach((plate, index) => {
-      plate.textContent = this.name((view.seat + index + 1) % SEATS);
-    });
+    this.drawPlates();
     this.controls.replaceChildren();
+  }
+
+  private drawPlates(): void {
+    this.plates.forEach((plate, index) => {
+      const seat = (this.view.seat + index + 1) % SEATS;
+      const away = this.online[seat] === false;
+      plate.textContent = this.name(seat);
+      plate.classList.toggle('away', away);
+      if (away) plate.append(h('small', {}, 'desconectado'));
+    });
   }
 
   private refresh(): void {
     const { view } = this;
     this.drawTable();
     this.deck = null;
+    if (view.phase === 'cut' || view.phase === 'play') this.dialog.close();
     if (view.phase === 'cut') this.showCut();
     else if (view.phase === 'play') this.showTurn();
     else this.showResult();
@@ -278,6 +343,11 @@ export class TresseteTable {
   private showCut(): void {
     this.status.textContent = `${this.name(this.view.seat)}, corte o baralho`;
     this.deckSize = this.view.deckCount;
+    if (this.view.turn !== this.view.seat) {
+      this.status.textContent = `${this.name(this.view.turn)} corta o baralho`;
+      this.deck = { kind: 'stack' };
+      return;
+    }
     this.deck = { kind: 'cut', position: this.cutPosition };
     const slider = h('input', {
       type: 'range', min: '1', max: String(this.view.deckCount - 1), value: String(this.cutPosition),
@@ -294,11 +364,12 @@ export class TresseteTable {
   }
 
   private showTurn(): void {
-    const name = this.name(this.view.seat);
+    const { seat, turn } = this.view;
+    const whose = this.port.seat === null || turn !== seat ? `Vez de ${this.name(turn)}` : 'Sua vez';
     const lead = this.trick[0];
     const suit = lead && suitOf(lead.card);
     const hint = suit ? `naipe de ${SUIT_NAME[suit]} ${SUIT_SYMBOL[suit]}` : 'comece a vaza';
-    this.status.textContent = `Vez de ${name}: ${hint}`;
+    this.status.textContent = `${whose}: ${hint}`;
     if (this.concealed) {
       this.controls.append(
         this.button('Ver minhas cartas', () => {
@@ -331,9 +402,9 @@ export class TresseteTable {
         h('tbody', {}, row(0), row(1)),
       ),
       h('p', {}, `Última vaza (1 ponto): ${this.teamName(lastHand.lastTrickTeam)}. Terços que sobram não contam.`),
-      this.button(over ? 'Voltar ao início' : 'Próxima mão', () => {
+      this.button(over ? this.port.finishLabel : 'Próxima mão', () => {
         this.dialog.close();
-        if (over) this.exit();
+        if (over) this.port.onFinish();
         else this.send({ type: 'nextHand' });
       }),
     );

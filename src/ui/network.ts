@@ -1,0 +1,292 @@
+import { renderSVG } from 'uqr';
+import { RuleError, type SeatUpdate } from '../core/match';
+import type { Seat } from '../core/table';
+import { HostClient, playerToken, savedName, saveName } from '../net/client';
+import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
+import type { TresseteEvent, TresseteView } from '../games/tressete/rules';
+import { h } from './dom';
+import type { TablePort } from './session';
+import { TresseteTable } from './tresseteTable';
+
+type Listener = (update: SeatUpdate<TresseteEvent, TresseteView>) => void;
+
+/** Partida em rede vista deste aparelho: conexão, sala e mesa. */
+export class NetworkGame {
+  private readonly banner = h('div', { className: 'banner', role: 'status', hidden: true });
+  private readonly leaveDialog = h('dialog', { className: 'result' });
+  private readonly lobby: Lobby;
+  private client: HostClient;
+  private room: RoomInfo | null = null;
+  private view: TresseteView | null = null;
+  private table: TresseteTable | null = null;
+  private listener: Listener | null = null;
+
+  constructor(
+    private readonly root: HTMLElement,
+    private readonly onExit: () => void,
+  ) {
+    this.lobby = new Lobby((message) => this.send(message), () => this.exit());
+    document.body.append(this.banner, this.leaveDialog);
+    root.replaceChildren(this.lobby.element);
+    this.client = this.connect();
+  }
+
+  private connect(): HostClient {
+    return new HostClient(playerToken(), {
+      onMessage: (message) => this.receive(message),
+      onStatus: (online) => this.showBanner(online ? null : 'Sem conexão. Tentando de novo…'),
+    });
+  }
+
+  private exit(): void {
+    this.client.stop();
+    this.closeTable();
+    this.banner.remove();
+    this.leaveDialog.remove();
+    this.onExit();
+  }
+
+  private send(message: ClientMessage): void {
+    if (!this.client.send(message)) throw new RuleError('Sem conexão com a sala');
+  }
+
+  private receive(message: HostMessage): void {
+    switch (message.t) {
+      case 'room':
+        this.room = message.room;
+        this.lobby.update(message.room);
+        if (this.table) this.updateTable(message.room);
+        return;
+      case 'sync':
+        this.view = message.view;
+        // Um lugar novo muda toda a perspectiva: refaz a mesa.
+        if (this.table && this.table.seat !== message.view.seat) this.closeTable();
+        if (this.table) this.table.sync(message.view);
+        else this.openTable();
+        return;
+      case 'update':
+        this.view = message.view;
+        this.listener?.(message);
+        return;
+      case 'error':
+        if (this.table) this.table.showError(message.message);
+        else this.lobby.showError(message.message);
+        return;
+      case 'replaced':
+        this.client.stop();
+        this.showBanner('O jogo foi aberto em outra aba.', () => {
+          this.showBanner(null);
+          this.client = this.connect();
+        });
+    }
+  }
+
+  // ---- Mesa ----
+
+  private port(): TablePort {
+    return {
+      seat: this.view!.seat,
+      names: this.room!.seats.map((player, seat) => player?.name ?? `Jogador ${seat + 1}`),
+      hideHands: false,
+      finishLabel: 'Voltar para a sala',
+      viewFor: () => this.view!,
+      subscribe: (_seat, listener) => {
+        this.listener = listener;
+        return () => (this.listener = null);
+      },
+      send: (_seat, action) => this.send({ t: 'action', action }),
+      onExit: () => this.askToLeave(),
+      onFinish: () => {
+        // Se alguém já voltou para a sala, a partida não existe mais no host.
+        if (this.room?.playing) this.client.send({ t: 'end' });
+        this.showLobby();
+      },
+    };
+  }
+
+  private openTable(): void {
+    if (!this.room) return;
+    this.table = new TresseteTable(this.root, this.port());
+    this.updateTable(this.room);
+  }
+
+  private updateTable(room: RoomInfo): void {
+    const inMatch = room.playing && room.you === this.view!.seat;
+    if (inMatch) {
+      this.table!.setPlayers(this.port(), room.seats.map((player) => player?.online ?? false));
+    } else if (!this.table!.isOver) {
+      // Encerraram a partida. No fim normal, cada um lê o resultado antes de sair.
+      this.showLobby();
+    }
+  }
+
+  private closeTable(): void {
+    this.table?.close();
+    this.table = null;
+  }
+
+  private showLobby(): void {
+    this.closeTable();
+    this.leaveDialog.close();
+    this.root.replaceChildren(this.lobby.element);
+  }
+
+  private askToLeave(): void {
+    const option = (label: string, className: string, onclick: () => void) =>
+      h('button', { className, type: 'button', onclick }, label);
+    this.leaveDialog.replaceChildren(
+      h('h2', {}, 'Sair da partida?'),
+      h('p', {}, 'Seu lugar fica guardado. Os outros esperam você voltar.'),
+      option('Continuar jogando', 'primary', () => this.leaveDialog.close()),
+      option('Sair e voltar depois', 'secondary', () => this.exit()),
+      option('Encerrar para todos', 'secondary danger', () => {
+        this.leaveDialog.close();
+        this.client.send({ t: 'end' });
+      }),
+    );
+    this.leaveDialog.showModal();
+  }
+
+  private showBanner(text: string | null, onRetry?: () => void): void {
+    this.banner.hidden = text === null;
+    this.banner.replaceChildren(text ?? '');
+    if (onRetry) {
+      this.banner.append(h('button', { type: 'button', onclick: onRetry }, 'Usar aqui'));
+    }
+  }
+}
+
+/** Sala de espera: QR code, nome e escolha de lugar. */
+class Lobby {
+  private readonly name = h('input', {
+    type: 'text', name: 'name', maxLength: 12, autocomplete: 'off', placeholder: 'Seu nome', value: savedName(),
+  });
+  private readonly target = h('input', {
+    type: 'number', name: 'target', min: '1', max: '99', value: '21', inputMode: 'numeric',
+  });
+  private readonly seats = h('div', { className: 'pairs' });
+  private readonly message = h('p', { className: 'message', role: 'status' }, 'Conectando…');
+  private readonly start = h('button', { className: 'primary', type: 'button' }, 'Começar partida');
+  private readonly targetRow = h('label', { className: 'row' }, 'Pontos para vencer', this.target);
+  private readonly invite = h('section', { className: 'invite' });
+  private inviteUrls = '';
+  readonly element: HTMLElement;
+
+  constructor(
+    private readonly send: (message: ClientMessage) => void,
+    onBack: () => void,
+  ) {
+    this.start.onclick = () => this.trySend({ t: 'start', target: this.target.valueAsNumber });
+    this.name.onchange = () => saveName(this.name.value.trim());
+    this.element = h(
+      'div',
+      { className: 'home' },
+      h(
+        'div',
+        { className: 'row' },
+        h('h1', {}, 'Sala'),
+        h('button', { className: 'exit', type: 'button', onclick: onBack }, 'Sair'),
+      ),
+      h('label', { className: 'field' }, 'Seu nome', this.name),
+      this.seats,
+      this.message,
+      this.targetRow,
+      this.start,
+      this.invite,
+    );
+  }
+
+  showError(message: string): void {
+    this.message.textContent = message;
+  }
+
+  update(room: RoomInfo): void {
+    const { seats, you, playing } = room;
+    const pair = (title: string, a: Seat, b: Seat) =>
+      h('fieldset', {}, h('legend', {}, title), ...[a, b].map((seat) => this.seat(room, seat)));
+    this.seats.replaceChildren(pair('Dupla 1', 0, 2), pair('Dupla 2', 1, 3));
+
+    const missing = seats.filter((player) => !player).length;
+    this.start.hidden = this.targetRow.hidden = playing || you === null;
+    this.start.disabled = missing > 0;
+    if (playing && you === null) {
+      this.message.textContent = 'Partida em andamento. Você pode assumir o lugar de quem caiu.';
+    } else if (you === null) {
+      this.message.textContent = 'Escolha um lugar. Parceiros ficam frente a frente.';
+    } else if (missing > 0) {
+      this.message.textContent = missing === 1 ? 'Falta 1 jogador.' : `Faltam ${missing} jogadores.`;
+    } else {
+      this.message.textContent = 'Todos prontos.';
+    }
+    this.showInvite(room.joinUrls);
+  }
+
+  private seat({ seats, you, playing }: RoomInfo, seat: Seat): HTMLElement {
+    const player = seats[seat];
+    const mine = you === seat;
+    const free = !player || !player.online;
+    const label = mine ? 'Levantar' : player ? 'Assumir lugar' : 'Sentar';
+    const button = h('button', { className: 'secondary', type: 'button' }, label);
+    button.onclick = () => {
+      if (mine) return this.trySend({ t: 'stand' });
+      const name = this.name.value.trim();
+      saveName(name);
+      this.trySend({ t: 'sit', seat, name });
+    };
+    const canUse = mine ? !playing : free && (!playing || (you === null && player !== null));
+    return h(
+      'div',
+      { className: `seat${mine ? ' mine' : ''}` },
+      h('b', {}, player?.name ?? `Lugar ${seat + 1}`),
+      h('small', {}, mine ? 'você' : !player ? 'vazio' : player.online ? 'na sala' : 'desconectado'),
+      ...(canUse ? [button] : []),
+    );
+  }
+
+  private showInvite(urls: string[]): void {
+    // Quem já entrou pelo IP da rede sabe qual endereço funciona.
+    const working = urls.filter((url) => new URL(url).host === location.host);
+    const candidates = working.length > 0 ? working : urls;
+    if (this.inviteUrls === candidates.join() && this.invite.hasChildNodes()) return;
+    this.inviteUrls = candidates.join();
+
+    if (candidates.length === 0) {
+      this.invite.replaceChildren(
+        h('p', {}, 'Os celulares ainda não alcançam este PC. Inicie o jogo com "npm run host".'),
+      );
+      return;
+    }
+    let current = 0;
+    const qr = h('div', { className: 'qr', role: 'img', ariaLabel: 'QR code para entrar na sala' });
+    const link = h('p', { className: 'url' });
+    const show = () => {
+      const url = candidates[current]!;
+      qr.innerHTML = renderSVG(url, { border: 2 });
+      link.textContent = url;
+    };
+    show();
+    this.invite.replaceChildren(
+      h('h2', {}, 'Chamar os outros'),
+      h('p', {}, 'No mesmo Wi-Fi, aponte a câmera do celular:'),
+      qr,
+      link,
+    );
+    if (candidates.length > 1) {
+      const next = h('button', { className: 'secondary', type: 'button' }, 'Não abriu? Tentar outro endereço');
+      next.onclick = () => {
+        current = (current + 1) % candidates.length;
+        show();
+      };
+      this.invite.append(next);
+    }
+  }
+
+  private trySend(message: ClientMessage): void {
+    try {
+      this.send(message);
+    } catch (error) {
+      if (!(error instanceof RuleError)) throw error;
+      this.showError(error.message);
+    }
+  }
+}

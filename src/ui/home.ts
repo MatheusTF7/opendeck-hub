@@ -3,7 +3,12 @@ import { loadSession, newSession, type Session } from './session';
 
 const DEFAULT_NAMES = ['Jogador 1', 'Jogador 2', 'Jogador 3', 'Jogador 4'];
 
-export function renderHome(root: HTMLElement, onStart: (session: Session) => void): void {
+interface HomeOptions {
+  onLocal(session: Session): void;
+  onNetwork(): void;
+}
+
+export function renderHome(root: HTMLElement, { onLocal: onStart, onNetwork }: HomeOptions): void {
   const names = DEFAULT_NAMES.map((name, seat) =>
     h('input', { type: 'text', name: `seat${seat}`, placeholder: name, maxLength: 12, autocomplete: 'off' }),
   );
@@ -26,7 +31,7 @@ export function renderHome(root: HTMLElement, onStart: (session: Session) => voi
     h('div', { className: 'pairs' }, pair('Dupla 1', 0, 2), pair('Dupla 2', 1, 3)),
     h('label', { className: 'row' }, 'Pontos para vencer', target),
     h('label', { className: 'row' }, 'Esconder as cartas ao passar o celular', hide),
-    h('button', { className: 'primary', type: 'submit' }, 'Começar partida'),
+    h('button', { className: 'secondary', type: 'submit' }, 'Começar neste aparelho'),
   );
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -38,7 +43,10 @@ export function renderHome(root: HTMLElement, onStart: (session: Session) => voi
     'div',
     { className: 'home' },
     h('h1', {}, 'Tressete'),
-    h('p', {}, 'Quatro jogadores em duplas, no mesmo aparelho.'),
+    h('p', {}, 'Quatro jogadores, em duplas.'),
+    h('button', { className: 'primary', type: 'button', onclick: onNetwork }, 'Jogar em rede'),
+    h('p', { className: 'hint' }, 'Cada um no próprio celular, todos no mesmo Wi-Fi.'),
+    h('h2', {}, 'Em um aparelho só'),
   );
   const saved = loadSession();
   if (saved) {
