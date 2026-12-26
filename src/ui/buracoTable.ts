@@ -14,8 +14,9 @@ import {
   type Team,
   type TeamResult,
 } from '../games/buraco/rules';
+import { readSaved, writeSaved } from '../net/storage';
 import { BaseTable, handKey, type Geometry, type HandPose } from './baseTable';
-import { flowMelds, layPiles, meldArea, zones, type Rect, type Zones } from './buracoLayout';
+import { flowMelds, layPiles, meldArea, zones, type Hidden, type Rect, type Zones } from './buracoLayout';
 import { preloadArt } from './cardArt';
 import { deckKey } from './deck';
 import { h } from './dom';
@@ -37,6 +38,13 @@ const FAN = 18;
 /** Áreas mais estreitas que isto, em px, têm o cabeçalho resumido. */
 const NARROW = 300;
 const TEAMS = [0, 1] as const;
+/** Quais áreas ficam recolhidas neste aparelho. */
+const HIDDEN_KEY = 'buraco-hidden';
+
+function savedHidden(): Hidden {
+  const saved = readSaved(HIDDEN_KEY)?.split(' ') ?? [];
+  return { theirs: saved.includes('theirs'), ours: saved.includes('ours') };
+}
 
 /** A área de uma dupla na mesa. A cor é da dupla, igual em todos os aparelhos. */
 function createZone(team: Team) {
@@ -44,7 +52,9 @@ function createZone(team: Team) {
   const total = h('small');
   const empty = h('p', {}, 'Nenhum jogo na mesa');
   const element = h('section', { className: `zone team-${team}` }, h('header', {}, title, total), empty);
-  return { element, title, total, empty };
+  // Cobre o cabeçalho inteiro, por cima das cartas: a área em si fica sob a cena.
+  const toggle = h('button', { className: `fold-zone team-${team}`, type: 'button' });
+  return { element, title, total, empty, toggle };
 }
 
 export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction> {
@@ -61,12 +71,20 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private readonly zones = [createZone(0), createZone(1)] as const;
   /** O que os outros baixaram desde a última vez de quem vê a mesa. */
   private readonly recent = new Set<Card>();
+  /** Cartas que já estavam em jogos baixados na última vez que a mesa foi desenhada. */
+  private melded = new Set<Card>();
+  private readonly hidden = savedHidden();
 
   constructor(root: HTMLElement, port: TablePort<BuracoEvent, BuracoView, BuracoAction>) {
     super(root, port);
     this.board.classList.add('buraco');
     this.scene.element.before(...this.zones.map(({ element }) => element));
     this.board.append(this.tags);
+    for (const team of TEAMS) {
+      const { toggle } = this.zones[team];
+      toggle.onclick = () => this.toggleZone(team);
+      this.board.append(toggle);
+    }
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
   }
@@ -369,6 +387,20 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return this.narrow ? 8 : FAN;
   }
 
+  private isHidden(team: Team): boolean {
+    return team === this.team ? this.hidden.ours : this.hidden.theirs;
+  }
+
+  /** Recolhe ou abre os jogos de uma dupla, só neste aparelho. */
+  private toggleZone(team: Team): void {
+    const side = team === this.team ? 'ours' : 'theirs';
+    this.hidden[side] = !this.hidden[side];
+    writeSaved(HIDDEN_KEY, (['theirs', 'ours'] as const).filter((key) => this.hidden[key]).join(' '));
+    // O aviso muda: um jogo recolhido não pode receber cartas.
+    if (this.busy) void this.layout();
+    else this.refresh();
+  }
+
   /** De quem é cada área, quanto vale o que está nela e de que dupla é a vez. */
   private drawZones(): void {
     const { view } = this;
@@ -376,7 +408,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const turn = this.waitingFor(view);
     const { canastaSize } = view;
     for (const team of TEAMS) {
-      const { element, title, total, empty } = this.zones[team];
+      const { element, title, total, empty, toggle } = this.zones[team];
+      const hidden = this.isHidden(team);
       const own = team === this.team;
       const melds = view.melds[team];
       const value = melds.reduce(
@@ -385,7 +418,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       );
       title.textContent = own ? (pair ? (this.narrow ? 'Nós' : 'Sua dupla') : 'Você') : pair ? (this.narrow ? 'Eles' : 'Adversários') : 'Adversário';
       total.textContent = this.narrow ? `${value} pts` : `${value} na mesa`;
-      empty.hidden = melds.length > 0;
+      empty.hidden = hidden || melds.length > 0;
+      toggle.ariaExpanded = String(!hidden);
+      toggle.ariaLabel = `${hidden ? 'Mostrar' : 'Ocultar'} jogos de ${this.teamName(team)}`;
+      toggle.title = toggle.ariaLabel;
       element.ariaLabel = `Jogos de ${this.teamName(team)}`;
       element.classList.toggle('active', turn !== null && teamOf(turn) === team);
     }
@@ -469,7 +505,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       this.status.textContent = forms
         ? `Baixar com ${top} e pegar o lixo?`
         : this.someMeldAccepts
-          ? `Compre, ou use ${top} no jogo marcado`
+          ? this.hidden.ours
+            ? `Compre, ou abra os seus jogos para usar ${top}`
+            : `Compre, ou use ${top} no jogo marcado`
           : `Compre, ou junte cartas ao ${top}`;
     }
   }
@@ -494,7 +532,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
             ? `Emburricado: baixe ${opening[this.team]} pontos em jogos, ou descarte`
             : 'Baixe jogos ou descarte uma carta'
         : accepted
-          ? 'Toque no jogo marcado para juntar'
+          ? this.hidden.ours
+            ? 'Abra os seus jogos para juntar'
+            : 'Toque no jogo marcado para juntar'
           : forms
             ? 'Essas cartas formam um jogo'
             : picked.length === 1 && attempt === null
@@ -558,7 +598,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const transition = this.areas ? '' : 'none';
     const areas = (this.areas = zones(
       { width, height, cardWidth, handHeight },
-      { theirs: sizes(other), ours: sizes(this.team), pile: closedPile ? 1 : pile.length },
+      { theirs: sizes(other), ours: sizes(this.team), pile: closedPile ? 1 : pile.length, hidden: this.hidden },
     ));
     const { theirs, ours, piles, strip } = areas;
 
@@ -570,18 +610,16 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     style.setProperty('--mid-x', `${piles.x}px`);
     style.setProperty('--mid-w', `${piles.width}px`);
     for (const [team, { x, y, width, height }] of [[other, theirs], [this.team, ours]] as const) {
-      Object.assign(this.zones[team].element.style, {
-        transition,
-        translate: `${x}px ${y}px`,
-        width: `${width}px`,
-        height: `${height}px`,
-      });
+      const { element, toggle } = this.zones[team];
+      const at = { transition, translate: `${x}px ${y}px`, width: `${width}px` };
+      Object.assign(element.style, at, { height: `${height}px` });
+      Object.assign(toggle.style, at);
     }
 
     // Cada um fica no cabeçalho da própria dupla; os adversários, do lado em que se sentam.
     const handScale = Math.min(OTHER_HAND, (strip - 6) / cardHeight);
     const seat = (zone: Rect, fromRight: number): Point => {
-      const title = this.narrow ? 54 : 96;
+      const title = this.narrow ? 66 : 108;
       const slot = Math.min((zone.width - title) / 2, 170);
       return { x: zone.x + zone.width - slot * (fromRight + 1), y: zone.y + strip / 2 + 1 };
     };
@@ -609,7 +647,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     };
   }
 
-  /** A mão deste lugar em uma ou mais fileiras; as outras, pequenas, no cabeçalho da dupla. */
+  /** A mão deste lugar na forma escolhida; as outras, pequenas, no cabeçalho da dupla. */
   protected override handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
     const { cardHeight, sides } = geometry;
     const base = sides[this.sideOf(seat)];
@@ -623,7 +661,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         scale,
       });
     }
-    return this.rowsPose(geometry, count);
+    return this.ownPose(geometry, count);
   }
 
   protected place(geometry: Geometry): Placement[] {
@@ -655,6 +693,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       if (side > 0) this.tag(String(count), geometry.sides[side], 'count');
     });
     this.lastKeys = placements.map((placement) => placement.key);
+    this.melded = new Set(view.melds.flat().flatMap(({ cards }) => cards));
     return placements;
   }
 
@@ -676,6 +715,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private meldPlacements(team: Team, area: Rect, { cardWidth }: Geometry): Placement[] {
     const melds = this.view.melds[team];
     const own = team === this.team;
+    if (this.isHidden(team)) return this.foldedPlacements(team, area, cardWidth);
     const { scale, step, visible, starts } = flowMelds(melds.map((meld) => meld.cards.length), area, cardWidth);
     const known = new Set(this.lastKeys);
     let fresh = 0;
@@ -701,7 +741,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       }
       return cards.map((card, i): Placement => ({
         key: card,
-        from: known.has(card) ? undefined : this.fromSource(fresh++),
+        from: known.has(card) || this.melded.has(card) ? undefined : this.fromSource(fresh++),
         card,
         x: start.x + i * step,
         y: start.y,
@@ -710,6 +750,24 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         ...(target && { look: 'target' as const, tap: meldTap(index) }),
       }));
     });
+  }
+
+  /** Em uma área recolhida, só as cartas que acabam de ser baixadas aparecem: elas somem no cabeçalho. */
+  private foldedPlacements(team: Team, area: Rect, cardWidth: number): Placement[] {
+    if (this.source === null) return [];
+    const known = new Set(this.lastKeys);
+    let fresh = 0;
+    return this.view.melds[team]
+      .flatMap(({ cards }) => cards)
+      .filter((card) => !this.melded.has(card))
+      .map((card) => ({
+        key: card,
+        from: known.has(card) ? undefined : this.fromSource(fresh++),
+        card,
+        x: area.x + cardWidth * 0.5,
+        y: area.y - this.areas!.strip / 2,
+        scale: 0.15,
+      }));
   }
 
   private pilePlacements(area: Rect, { cardWidth }: Geometry): Placement[] {

@@ -43,6 +43,25 @@ test.each([
   }
 });
 
+test.each([
+  ['em pé', { width: 375, height: 812, cardWidth: 71, handHeight: 131 }],
+  ['deitado', { width: 740, height: 360, cardWidth: 41, handHeight: 81 }],
+])('%s: recolher uma área dá espaço à outra, sem cobrir nada', (_, size) => {
+  const content = { theirs: [7, 3, 4], ours: [7, 8, 3, 3, 4, 7, 3, 5, 3], pile: 12 };
+  const area = ({ width, height }: Rect) => width * height;
+  const open = zones(size, content);
+  for (const [theirs, ours] of [[true, false], [false, true], [true, true]] as const) {
+    const table = zones(size, { ...content, hidden: { theirs, ours } });
+    expect(overlap(table.theirs, table.ours)).toBe(false);
+    expect(overlap(table.theirs, table.piles)).toBe(false);
+    expect(overlap(table.ours, table.piles)).toBe(false);
+    if (theirs) expect(table.theirs.height).toBe(table.strip + 2);
+    else expect(area(table.theirs)).toBeGreaterThan(area(open.theirs));
+    if (ours) expect(table.ours.height).toBe(table.strip + 2);
+    else expect(area(table.ours)).toBeGreaterThan(area(open.ours));
+  }
+});
+
 test('quem tem mais jogos ganha mais espaço no celular em pé', () => {
   const size = { width: 375, height: 812, cardWidth: 71, handHeight: 131 };
   const { theirs, ours } = zones(size, { theirs: [3], ours: [7, 8, 3, 3, 4, 7, 3, 5, 3], pile: 4 });

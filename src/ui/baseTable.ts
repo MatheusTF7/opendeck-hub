@@ -3,8 +3,10 @@ import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import type { Seat } from '../core/table';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
+import { currentHandStyle, fanOf } from './handLayout';
 import { CardScene, MOVE_MS, type Placement, type Point } from './scene';
 import type { GameTable, TablePort } from './table';
+import { leaveFullscreen, tableMenu } from './tableMenu';
 
 export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
 
@@ -74,6 +76,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly orders = new Map<Seat, Card[]>();
   private dragging: { card: Card; x: number } | null = null;
   private geometry: Geometry | null = null;
+  private handStyle = currentHandStyle();
   /** Ação enviada ao host, ainda sem resposta. */
   protected awaiting = false;
   protected closed = false;
@@ -97,15 +100,20 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       (id, at) => this.drag(id, at),
     );
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
+    const menu = tableMenu(() => {
+      this.handStyle = currentHandStyle();
+      void this.layout();
+    });
     this.board = h(
       'div',
       { className: 'board' },
-      h('header', {}, this.scoreBar, exit),
+      h('header', {}, this.scoreBar, menu.button, exit),
       this.info,
       this.scene.element,
       ...this.plates,
       this.prompt,
       this.dialog,
+      menu.dialog,
     );
     // Esc não pode fechar o resultado: sem ele não há como seguir.
     this.dialog.addEventListener('cancel', (event) => event.preventDefault());
@@ -156,6 +164,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.closed = true;
     this.unsubscribe();
     this.resize.disconnect();
+    leaveFullscreen();
   }
 
   get seat(): Seat {
@@ -383,18 +392,29 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   /** Em quantas fileiras a mão deste lugar cabe com todos os índices à vista. */
   private rowsFor(count: number, width: number, cardWidth: number): number {
+    if (this.handStyle === 'line') return 1;
     const perRow = Math.floor((width - cardWidth - 20) / (cardWidth * MIN_STEP)) + 1;
     return Math.max(Math.ceil(count / perRow), 1);
   }
 
   protected handHeight(width: number, cardWidth: number): number {
-    const rows = this.rowsFor(this.view.hand.length, width, cardWidth);
+    const count = this.view.hand.length;
+    // A folga é para a carta escolhida, que sobe.
+    if (this.handStyle === 'fan') return fanOf(count, width, cardWidth).height + cardWidth * 1.4 * 0.2;
+    const rows = this.rowsFor(count, width, cardWidth);
     return cardWidth * 1.4 * (1.2 + (rows - 1) * ROW);
   }
 
-  /** A mão deste lugar em fileiras retas. */
-  protected rowsPose({ width, cardWidth, cardHeight, sides }: Geometry, count: number): HandPose {
+  /** A mão deste lugar na forma escolhida: em leque ou em fileiras retas. */
+  protected ownPose({ width, cardWidth, cardHeight, sides }: Geometry, count: number): HandPose {
     const base = sides[0];
+    if (this.handStyle === 'fan') {
+      const { pose } = fanOf(count, width, cardWidth);
+      return (index) => {
+        const { x, y, rotation } = pose(index);
+        return { x: base.x + x, y: base.y + cardHeight / 2 + y, rotation, scale: 1 };
+      };
+    }
     const rows = this.rowsFor(count, width, cardWidth);
     const perRow = Math.ceil(count / rows);
     return (index) => {
@@ -447,13 +467,15 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     };
   }
 
-  /** A mão deste lugar em leque, embaixo, ou em fileiras se for grande; as outras, menores, em volta da mesa. */
+  /** A mão deste lugar embaixo, na forma escolhida; as outras, menores, em volta da mesa. */
   protected handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
     const { width, cardWidth, sides } = geometry;
     const side = this.sideOf(seat);
     const base = sides[side];
     const own = side === 0;
-    if (own && this.rowsFor(count, width, cardWidth) > 1) return this.rowsPose(geometry, count);
+    if (own && (this.handStyle !== 'rows' || this.rowsFor(count, width, cardWidth) > 1)) {
+      return this.ownPose(geometry, count);
+    }
     const vertical = side === 1 || side === 3;
     const step = own
       ? Math.min(cardWidth * 0.9, (width - cardWidth - 24) / Math.max(count - 1, 1))

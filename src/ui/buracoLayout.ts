@@ -32,6 +32,13 @@ export interface TableContent {
   theirs: readonly number[];
   ours: readonly number[];
   pile: number;
+  /** Áreas recolhidas neste aparelho: só o cabeçalho aparece, e o espaço vai para a outra. */
+  hidden?: Hidden;
+}
+
+export interface Hidden {
+  theirs: boolean;
+  ours: boolean;
 }
 
 const HEADER = 60;
@@ -55,6 +62,9 @@ export function zones(size: TableSize, content: TableContent): Zones {
   const { width, height, cardWidth, handHeight } = size;
   const inner = width - 2 * MARGIN;
   const strip = height < LOW ? 28 : 38;
+  const hidden = content.hidden ?? { theirs: false, ours: false };
+  /** Altura de uma área recolhida, com a borda. */
+  const folded = strip + 2;
   if (width >= 600 && width > height) {
     const middle = Math.min(Math.max(inner * 0.27, 240), 360);
     const side = (inner - middle) / 2 - GAP;
@@ -62,16 +72,31 @@ export function zones(size: TableSize, content: TableContent): Zones {
     const bottom = height - handHeight - 4;
     const prompt = height <= VERY_LOW ? 78 : 150;
     const column = { y: top, width: side, height: bottom - top };
+    const piles = {
+      x: MARGIN + side + GAP,
+      width: middle,
+      y: HEADER + INFO,
+      height: bottom - HEADER - INFO - prompt,
+    };
+    if (hidden.theirs !== hidden.ours) {
+      // A área aberta fica com a largura das duas, sob o cabeçalho da recolhida; o monte vai para a ponta.
+      const both = { x: MARGIN, width: side * 2 + GAP };
+      const closed = { ...both, y: top, height: folded };
+      const open = { ...both, y: top + folded + GAP, height: bottom - top - folded - GAP };
+      return {
+        wide: true,
+        strip,
+        ours: hidden.ours ? closed : open,
+        piles: { ...piles, x: width - MARGIN - middle },
+        theirs: hidden.theirs ? closed : open,
+      };
+    }
+    if (hidden.ours) column.height = folded;
     return {
       wide: true,
       strip,
       ours: { ...column, x: MARGIN },
-      piles: {
-        x: MARGIN + side + GAP,
-        width: middle,
-        y: HEADER + INFO,
-        height: bottom - HEADER - INFO - prompt,
-      },
+      piles,
       theirs: { ...column, x: width - MARGIN - side },
     };
   }
@@ -81,8 +106,21 @@ export function zones(size: TableSize, content: TableContent): Zones {
   const rows = pileRows(content.pile, inner - w * 2.2, w);
   const pilesHeight = w * 1.4 * (rows > 1 ? 1 + PILE_ROW : 1) + 12;
   const room = bottom - top - pilesHeight;
-  const share = room * split(content, inner, room, strip, cardWidth);
   const full = { x: MARGIN, width: inner };
+  if (hidden.theirs && hidden.ours) {
+    return {
+      wide: false,
+      strip,
+      theirs: { ...full, y: top, height: folded },
+      piles: { ...full, y: top + folded, height: bottom - top - 2 * folded },
+      ours: { ...full, y: bottom - folded, height: folded },
+    };
+  }
+  const share = hidden.theirs
+    ? folded
+    : hidden.ours
+      ? room - folded
+      : room * split(content, inner, room, strip, cardWidth);
   return {
     wide: false,
     strip,

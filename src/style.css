@@ -96,7 +96,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .option { position: relative; display: grid; align-content: center; min-height: 48px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px; }
 .sizes .option { justify-items: center; padding-inline: 8px; text-align: center; }
 .option small { color: var(--muted); }
-.home .option input { position: absolute; inset: 0; width: 100%; min-height: 0; height: 100%; margin: 0; opacity: 0; }
+.home .option input, .menu .option input { position: absolute; inset: 0; width: 100%; min-height: 0; height: 100%; margin: 0; opacity: 0; }
 .option:has(:checked) { border-color: var(--accent); }
 .option:has(:checked) b { color: var(--accent); }
 .option:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -262,7 +262,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .zone.active { border-color: var(--team); }
 .board .zone header {
   height: var(--strip);
-  padding: 0 8px;
+  padding: 0 8px 0 20px;
   flex-direction: column;
   align-items: start;
   justify-content: center;
@@ -274,6 +274,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .zone b { font-size: 0.8125rem; color: var(--team); }
 .zone small { font-size: 0.6875rem; font-variant-numeric: tabular-nums; }
 .zone p { position: absolute; inset: var(--strip) 0 0; margin: 0; display: grid; place-content: center; font-size: 0.875rem; color: var(--muted); }
+/* Recolhe ou abre a área; a seta fica antes do nome da dupla. */
+.fold-zone { position: absolute; z-index: 4; top: 0; left: 0; height: calc(var(--strip) + 2px); padding: 0 0 0 7px; border: 0; border-radius: 10px; background: none; text-align: left; transition: translate 0.32s, width 0.32s; }
+.fold-zone::before { content: ''; display: block; width: 7px; height: 7px; border: solid var(--team); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px; transition: rotate 0.2s; }
+.fold-zone[aria-expanded='false']::before { rotate: -45deg; translate: -1px 0; }
 .buraco .plate { z-index: 3; translate: 0 -50%; padding: 1px 6px; background: none; line-height: 1.2; }
 .buraco .plate small { font-size: 0.625rem; }
 .buraco.narrow .plate { padding-inline: 3px; font-size: 0.6875rem; }
@@ -348,3 +352,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .melds span { white-space: nowrap; }
 .result .primary, .result .secondary { width: 100%; min-height: 48px; }
 .result button + button { margin-top: 10px; }
+.menu { max-height: calc(100dvh - 16px); overflow-y: auto; }
+.menu .options { margin-bottom: 16px; }
+@media (max-height: 480px) {
+  .menu { width: min(640px, calc(100vw - 32px)); padding: 14px 18px; }
+  .menu .options { grid-template-columns: repeat(3, 1fr); }
+  .menu .options legend { grid-column: 1 / -1; }
+}
