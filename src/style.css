@@ -97,10 +97,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .option:has(:checked) { border-color: var(--accent); }
 .option:has(:checked) b { color: var(--accent); }
 .option:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.deck-picker { padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; }
-.deck-picker[open] { padding-bottom: 12px; }
-.deck-picker summary { padding: 12px 0; font-weight: 600; cursor: pointer; }
-.deck-picker fieldset { margin-bottom: 12px; }
+.fold { padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; }
+.fold[open] { padding-bottom: 12px; }
+.fold summary { padding: 12px 0; font-weight: 600; cursor: pointer; }
+.fold fieldset { margin-bottom: 12px; }
 .art-options { grid-template-columns: 1fr 1fr; }
 .art-options legend { grid-column: 1 / -1; }
 .art-options .option { justify-items: center; gap: 6px; padding-block: 10px; text-align: center; }
@@ -154,6 +154,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .team span { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.8125rem; color: var(--muted); }
 .team b { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 .team small { color: var(--muted); }
+.team.buried small { color: var(--accent); }
 /* Placar por jogador, sem duplas. */
 .score.players { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
 .score.players .team { padding-left: 6px; border-left: 3px solid transparent; }
@@ -227,6 +228,9 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   white-space: nowrap;
 }
 .plate small { display: block; color: var(--accent); }
+/* No buraco não há altura para uma segunda linha: os jogos começam logo abaixo. */
+.buraco .plate small { display: inline; margin-left: 5px; }
+.plate.fino { color: var(--accent); }
 .plate.away { color: var(--muted); }
 .plate.side-1 { right: 6px; }
 .plate.side-2 { translate: -50% 0; }

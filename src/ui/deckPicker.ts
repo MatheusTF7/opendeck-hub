@@ -49,7 +49,7 @@ export function deckPicker(): HTMLElement {
     );
   return h(
     'details',
-    { className: 'deck-picker' },
+    { className: 'fold' },
     title,
     choices('deck', 'Cartas', decks, currentDeck(), chooseDeck, (option) => SAMPLE.map((card) => artUrl(card, option))),
     choices('back', 'Verso', backs, currentBack(), chooseBack, (option) => [backUrl(option)]),

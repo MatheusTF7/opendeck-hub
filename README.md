@@ -105,20 +105,22 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 
 ## Regras do buraco
 
-Provisórias: são as mais comuns no Brasil, à espera do caderno de regras. Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
+O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcado com ⚙ muda em "Regras da mesa". Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
 
-- Dois baralhos, 11 cartas para cada um e dois mortos de 11. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
+- 2 jogadores, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
 - Na vez: comprar uma do monte ou pegar o lixo inteiro, baixar o que quiser e descartar uma.
-- Lixo aberto: todas as cartas ficam à vista e se pega sem condição; se havia uma só, ela não pode ser descartada na mesma vez. Lixo fechado: só se pega usando a carta de cima na hora, com duas ou mais da mão ou em um jogo da dupla.
-- Jogos: sequências de 3 ou mais do mesmo naipe, com o ás em qualquer ponta ou nas duas. Trincas são opcionais e podem repetir naipe.
-- Curingas: os 2 e, se a mesa quiser, os coringas. No máximo um por jogo. O 2 do próprio naipe no lugar dele não suja. Quando o jogo cresce, o curinga muda de lugar se precisar.
-- Os parceiros completam os jogos um do outro. Ninguém mexe nos da outra dupla.
-- Canastra: 7 cartas ou mais. Limpa vale 200; suja, 100; de 13 cartas limpas, 500; de ás a ás limpa, 1000.
-- Quem fica sem cartas pela primeira vez na dupla pega um morto: na hora, se baixou todas; na vez seguinte, se descartou a última.
-- Para bater, a dupla precisa já ter pegado o morto e ter uma canastra limpa (ou qualquer uma, se combinado). Bater vale 100.
-- Pontos: ás 15; 2 e de 8 a rei 10; de 3 a 7, 5; coringa 20. As cartas da mão descontam, e a dupla que não pegou o morto perde 100.
-- Se o monte acabar, um morto entra no lugar. Sem morto, a rodada termina e ninguém ganha pela batida.
-- Vence quem passar do alvo (1500, 3000 ou 5000) com mais pontos no fim de uma rodada; empate leva a outra.
+- Lixo ⚙: aberto, todas as cartas ficam à vista e se pega sem condição; se havia uma só, ela não pode ser descartada na mesma vez. Fechado, só se pega usando a carta de cima na hora.
+- Jogos: sequências de 3 ou mais do mesmo naipe, com o ás em qualquer ponta ou nas duas, e trincas ⚙, que podem repetir naipe. Os parceiros completam os jogos um do outro.
+- Curingas: os 2 e, se a mesa quiser, os coringas ⚙. Um jogo aceita vários ⚙, desde que tenha uma carta que não seja curinga. O 2 do próprio naipe no lugar dele não conta como curinga. Quando o jogo cresce, os curingas mudam de lugar se precisar.
+- Canastra: 7 cartas ou mais. Limpa vale 200; suja, com um curinga, 100. Com dois ou mais curingas, não é canastra. De ás a ás limpa, 500; em ouros, 1000.
+- Bater vale 60, ou 100 se for **de vez**: sem ter baixado nada em vezes anteriores. Pode exigir canastra, ou canastra limpa ⚙.
+- **Queda** ⚙: quando alguém bate, cada jogador que não baixou nada na rodada perde 125, em vez das cartas da mão. Completar o jogo do parceiro conta como baixar. O placar pode ficar negativo.
+- **Emburricado** ⚙: a dupla que começa a rodada com metade dos pontos da partida só pode baixar se um dos dois sair, com 100 pontos em jogos na mesma vez. Se baixar e não chegar lá, levanta as cartas, e a saída da dupla sobe para 120, 150, 180... até o fim da rodada. Quem cai abaixo da metade deixa de estar emburricado na rodada seguinte.
+- **De fino**: o jogo avisa quando alguém termina a vez com uma carta. De fino, não se pode bater na mesma vez em que se pega um lixo de uma carta só.
+- Mortos ⚙: nenhum, ou dois de 11. Quem fica sem cartas pela primeira vez na dupla pega um: na hora, se baixou todas; na vez seguinte, se descartou a última.
+- Pontos: ás 15; 2 e de 8 a rei 10; de 3 a 7, 5; coringa 20. As cartas da mão descontam.
+- Se o monte acabar, um morto entra no lugar. Sem morto, a rodada termina sem batida e sem quedas.
+- Vence quem passar do alvo (1200, 2000 ou 3000 ⚙) com mais pontos no fim de uma rodada; empate leva a outra.
 
 ## Etapas
 
@@ -129,5 +131,5 @@ Provisórias: são as mais comuns no Brasil, à espera do caderno de regras. Val
 - [ ] App Android como host (pausado; falta testar em um celular)
 - [x] Hub: escolha de jogo e mesas de 2 a 4 jogadores
 - [x] Segundo jogo: batidinha
-- [ ] Buraco: jogável com regras provisórias; falta conferir com o caderno de regras
+- [x] Terceiro jogo: buraco, com as regras do grupo
 - [ ] Bluetooth, se fizer falta

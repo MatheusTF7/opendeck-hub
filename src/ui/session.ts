@@ -12,7 +12,7 @@ export interface Session {
   match: AnyMatch;
 }
 
-const STORAGE_KEY = 'opendeck:local';
+const STORAGE_KEY = 'opendeck:local:2';
 
 export function newSession(
   { game: id, seats, settings }: GameChoice,

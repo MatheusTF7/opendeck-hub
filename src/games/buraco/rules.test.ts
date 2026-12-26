@@ -8,16 +8,26 @@ import {
   canastaBonus,
   cardPoints,
   defaultConfig,
+  GO_OUT,
   isWild,
+  meldPoints,
   meldRules,
+  teamOf,
   type BuracoConfig,
   type BuracoState,
   type BuracoView,
+  type Team,
 } from './rules';
 
 const cards = (text: string) => (text ? text.split(' ') : []) as Card[];
-const laid = (text: string) => layMeld(cards(text), { sets: true, isWild })!;
-const base: BuracoConfig = { ...defaultConfig, seats: 4 };
+const laid = (text: string) => layMeld(cards(text), { sets: true, maxWilds: 99, isWild })!;
+/** As regras do grupo: 15 cartas, sem mortos, emburricado e quedas. */
+const local: BuracoConfig = { ...defaultConfig, seats: 4 };
+/** O buraco mais comum, montado com as opções da mesa. */
+const base: BuracoConfig = {
+  ...local, handSize: 11, mortoCount: 2, goOut: GO_OUT.clean, target: 3000,
+  buried: false, falls: false, sets: false, manyWilds: false,
+};
 const act = (state: BuracoState, seat: number, action: unknown) => buraco.apply(state, seat, action);
 
 /** Mesa montada à mão, na vez do lugar 1, que já comprou. */
@@ -141,11 +151,11 @@ describe('buraco', () => {
     expect(() => act(table(hand, afterMorto(DIRTY)), 1, play)).toThrow('canastra limpa');
     // Com outra carta na mão ainda dá para descartar.
     act(table(`${hand} 9C`, afterMorto()), 1, play);
-    act(table(hand, afterMorto(DIRTY), { cleanToGoOut: false }), 1, play);
+    act(table(hand, afterMorto(DIRTY), { goOut: GO_OUT.canasta }), 1, play);
   });
 
   test('bate com canastra limpa e conta os pontos', () => {
-    const state = table('4S 5S 6S KD', afterMorto(CLEAN));
+    const state = table('4S 5S 6S KD', { ...afterMorto(CLEAN), fresh: false });
     state.hands[0] = cards('AS 2S');
     state.hands[2] = cards('3D');
     state.hands[3] = cards('8D');
@@ -155,12 +165,14 @@ describe('buraco', () => {
     // Mesa: 5+5+5 e 5+5+5+10+10+10+10; na mão do parceiro, o 8.
     expect(state.last).toEqual({
       winner: 1,
+      atOnce: false,
+      fallen: [],
       teams: [
-        { cards: 0, canastas: 0, goingOut: 0, hand: -30, morto: -100, total: -130 },
-        { cards: 70, canastas: 200, goingOut: 100, hand: -10, morto: 0, total: 360 },
+        { cards: 0, canastas: 0, goingOut: 0, hand: -30, falls: 0, total: -30 },
+        { cards: 70, canastas: 200, goingOut: 60, hand: -10, falls: 0, total: 320 },
       ],
     });
-    expect(state).toMatchObject({ phase: 'roundOver', score: [-130, 360] });
+    expect(state).toMatchObject({ phase: 'roundOver', score: [-30, 320] });
     act(state, 0, { type: 'nextRound' });
     expect(state).toMatchObject({ phase: 'draw', round: 2, dealer: 1, turn: 2, melds: [[], []] });
   });
@@ -196,13 +208,147 @@ describe('buraco', () => {
     expect(cards('AS 2S 3S 7S 8S KS X1').map(cardPoints)).toEqual([15, 10, 5, 5, 10, 10, 20]);
     const suit = 'AS 2S 3S 4S 5S 6S 7S 8S 9S 10S JS QS KS';
     expect(
-      [laid('4S 5S 6S'), DIRTY, CLEAN, laid(suit), laid(`${suit} AS'`)].map((meld) => canastaBonus(meld, base)),
-    ).toEqual([0, 100, 200, 500, 1000]);
+      [laid('4S 5S 6S'), DIRTY, CLEAN, laid(suit), laid(`${suit} AS'`), laid(`${suit} AS'`.replaceAll('S', 'D'))]
+        .map((meld) => canastaBonus(meld, local)),
+    ).toEqual([0, 100, 200, 200, 500, 1000]);
+    // Com dois curingas não é canastra; o 2 no próprio lugar não conta como um.
+    expect(canastaBonus(laid('5H 6H 7H 8H 9H 2S 2C'), local)).toBe(0);
+    expect(canastaBonus(laid('AH 2H 3H 4H 5H 6H 7H'), local)).toBe(200);
+    expect(canastaBonus(laid('AH 2H 3H 4H 5H 6H 2C'), local)).toBe(100);
   });
 
   test('opções da mesa', () => {
     const settings = checkSettings(buraco, defaultSettings(buraco));
-    expect(buraco.configure(4, settings)).toEqual(base);
+    expect(buraco.configure(4, settings)).toEqual(local);
+  });
+});
+
+describe('buraco de 15 cartas, sem mortos', () => {
+  const play = (hand: string, overrides: Partial<BuracoState> = {}, config: Partial<BuracoConfig> = {}) =>
+    table(hand, overrides, { ...local, ...config });
+  const meld = (text: string, index?: number) => ({ type: 'meld', cards: cards(text), meld: index });
+  /** A dupla do lugar 1 começou a rodada emburricada. */
+  const buried = (): Partial<BuracoState> => ({ buried: [false, true] });
+
+  test.each([2, 4])('%i jogadores: 15 cartas, sem mortos', (seats) => {
+    const state = buraco.setup({ ...local, seats }, seedFrom(3));
+    expect(state.hands.map((hand) => hand.length)).toEqual(Array(seats).fill(15));
+    expect(state).toMatchObject({ mortos: [], buried: [false, false] });
+    expect(state.stock).toHaveLength(104 - 15 * seats);
+  });
+
+  test('bate sem canastra, por 60; quem não baixou cai e perde 125 em vez da mão', () => {
+    const state = play('KD', { fresh: false, laid: [true, true, false, false] });
+    state.hands[0] = cards('AS');
+    act(state, 1, { type: 'discard', card: 'KD' });
+    expect(state.last).toMatchObject({
+      winner: 1,
+      atOnce: false,
+      fallen: [2, 3],
+      teams: [{ hand: -15, falls: -125, total: -140 }, { goingOut: 60, falls: -125, total: -65 }],
+    });
+    expect(state.score).toEqual([-140, -65]);
+  });
+
+  test('batida de vez: 100, menos a queda do parceiro, e queda completa dos outros', () => {
+    const state = play('4S 5S 6S KD');
+    act(state, 1, meld('4S 5S 6S'));
+    act(state, 1, { type: 'discard', card: 'KD' });
+    expect(state.last).toMatchObject({
+      atOnce: true,
+      fallen: [0, 2, 3],
+      teams: [{ falls: -250, total: -250 }, { cards: 15, goingOut: 100, falls: -125, total: -10 }],
+    });
+  });
+
+  test('completar o jogo do parceiro conta como baixar', () => {
+    const state = play('7S KD 9C', own(laid('4S 5S 6S')));
+    act(state, 1, meld('7S', 0));
+    expect(state.laid).toEqual([false, true, false, false]);
+  });
+
+  test('monte acabou sem batida: contam as cartas da mão, sem quedas', () => {
+    const state = play('KD 9C', { stock: [] });
+    for (const seat of [0, 2, 3]) state.hands[seat] = cards('AS');
+    act(state, 1, { type: 'discard', card: 'KD' });
+    expect(state.last).toMatchObject({ winner: null, fallen: [], teams: [{ total: -30 }, { total: -25 }] });
+  });
+
+  test('emburrica quem chega à metade do alvo, e desemburrica quem cai abaixo dela', () => {
+    const state = play('KD 9C', { phase: 'roundOver', score: [599, 600] });
+    act(state, 0, { type: 'nextRound' });
+    expect(state).toMatchObject({ buried: [false, true], opening: [100, 100] });
+    Object.assign(state, { phase: 'roundOver', score: [610, 480] });
+    act(state, 0, { type: 'nextRound' });
+    expect(state.buried).toEqual([true, false]);
+  });
+
+  test('sai do emburricado com 100 pontos, em um ou mais jogos da mesma vez', () => {
+    const state = play('AS AH AD KS KH KD 9S 10S JS 4C 5D', buried());
+    act(state, 1, meld('AS AH AD'));
+    act(state, 1, meld('KS KH KD'));
+    expect(state).toMatchObject({ buried: [false, true], laid: [false, false, false, false] });
+    expect(() => act(structuredClone(state), 1, { type: 'discard', card: '4C' })).toThrow('faltam 25');
+    expect(act(state, 1, meld('9S 10S JS'))).toMatchObject([{ type: 'melded' }, { type: 'opened', points: 105 }]);
+    act(state, 1, { type: 'discard', card: '4C' });
+    // O parceiro já pode baixar, e a carta única que sobrou é anunciada.
+    expect(state).toMatchObject({ buried: [false, false], turn: 2, hands: { 1: ['5D'] } });
+  });
+
+  test('sem os pontos, levanta as cartas e a saída sobe: 120, 150, 180', () => {
+    const state = play('AS AH AD 4C 5D', buried());
+    const hand = [...state.hands[1]!];
+    for (const opening of [120, 150, 180]) {
+      act(state, 1, meld('AS AH AD'));
+      expect(act(state, 1, { type: 'pickUp' })).toEqual([
+        { type: 'pickedUp', seat: 1, cards: cards('AS AH AD'), opening },
+      ]);
+      expect(state).toMatchObject({ melds: [[], []], opening: [100, opening], phase: 'play' });
+      expect(state.hands[1]).toEqual(hand);
+    }
+    expect(() => act(state, 1, { type: 'pickUp' })).toThrow('levantar');
+    act(state, 1, { type: 'discard', card: '4C' });
+  });
+
+  test('emburricado não bate sem sair, mesmo baixando tudo', () => {
+    const state = play('AS AH AD', buried());
+    expect(act(state, 1, meld('AS AH AD'))).toHaveLength(1);
+    expect(state).toMatchObject({ phase: 'play', turn: 1, last: null });
+    act(state, 1, { type: 'pickUp' });
+  });
+
+  test('emburricado com lixo fechado: quem levanta as cartas devolve o lixo', () => {
+    const state = play('AS AH 4C', { ...buried(), phase: 'draw', pile: cards('3S AD') }, { closedPile: true });
+    act(state, 1, { type: 'take', cards: cards('AS AH') });
+    expect(state.hands[1]).toEqual(cards('4C 3S'));
+    act(state, 1, { type: 'pickUp' });
+    expect(state).toMatchObject({ phase: 'draw', pile: cards('3S AD'), opening: [100, 120] });
+    expect(state.hands[1]).toEqual(cards('AS AH 4C'));
+  });
+
+  test('anuncia quem termina a vez de fino', () => {
+    const events = act(play('KD 9C'), 1, { type: 'discard', card: 'KD' });
+    expect(events).toContainEqual({ type: 'fino', seat: 1 });
+  });
+
+  test('de fino, não bate com a única carta do lixo: só troca', () => {
+    const kings = own(laid('KS KH KC'));
+    const make = (pile: string) => play('9C', { ...kings, phase: 'draw', pile: cards(pile) });
+    const state = make('KD');
+    act(state, 1, { type: 'take' });
+    expect(() => act(structuredClone(state), 1, meld('KD', 0))).toThrow('De fino');
+    act(state, 1, { type: 'discard', card: '9C' });
+    expect(state).toMatchObject({ turn: 2, swapping: false, hands: { 1: ['KD'] } });
+    // Com mais de uma carta no lixo, vale.
+    const more = make('KD KC\'');
+    act(more, 1, { type: 'take' });
+    act(more, 1, meld("KD KC'", 0));
+    act(more, 1, { type: 'discard', card: '9C' });
+    expect(more.last).toMatchObject({ winner: 1 });
+
+    const closed = play('9C', { ...kings, phase: 'draw', pile: cards('KD') }, { closedPile: true });
+    expect(buraco.viewFor(closed, 1).canTakePile).toBe(false);
+    expect(() => act(closed, 1, { type: 'take', meld: 0 })).toThrow('De fino');
   });
 });
 
@@ -215,7 +361,7 @@ function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
     const top = view.pile.at(-1);
     if (view.canTakePile && nextInt(rng, 3) === 0) {
       if (!view.closedPile) options.push({ type: 'take' });
-      view.melds[view.seat % 2]!.forEach((_, meld) => options.push({ type: 'take', meld }));
+      view.melds[teamOf(view.seat)].forEach((_, meld) => options.push({ type: 'take', meld }));
       hand.forEach((a, i) =>
         hand.slice(i + 1).forEach((b) => {
           if (layMeld([top!, a, b], rules)) options.push({ type: 'take', cards: [a, b] });
@@ -225,7 +371,12 @@ function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
     return [...options, { type: 'draw' }];
   }
   const rules = meldRules(view);
-  view.melds[view.seat % 2]!.forEach((meld, index) =>
+  const start = nextInt(rng, Math.max(hand.length, 1));
+  const discards = hand.map((_, i) => ({ type: 'discard', card: hand[(start + i) % hand.length] }));
+  const team = teamOf(view.seat);
+  // Emburricado, tenta sair só de vez em quando: senão levantaria e baixaria as cartas para sempre.
+  if (view.buried[team] && view.melds[team].length === 0 && nextInt(rng, 4) > 0) return discards;
+  view.melds[team].forEach((meld, index) =>
     hand.forEach((card) => {
       if (layMeld([...meld.cards, card], rules)) options.push({ type: 'meld', cards: [card], meld: index });
     }),
@@ -237,28 +388,33 @@ function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
       }),
     ),
   );
-  const start = nextInt(rng, hand.length);
-  return [...options, ...hand.map((_, i) => ({ type: 'discard', card: hand[(start + i) % hand.length] }))];
+  return [...options, { type: 'pickUp' }, ...discards];
 }
 
 describe('partidas simuladas', () => {
   const variants: [string, number, Partial<BuracoConfig>][] = [
     ['aberto, 4 jogadores', 4, {}],
     ['fechado com trincas e coringas, 4 jogadores', 4, { closedPile: true, sets: true, jokers: true }],
-    ['aberto com qualquer canastra, 2 jogadores', 2, { cleanToGoOut: false }],
+    ['aberto com qualquer canastra, 2 jogadores', 2, { goOut: GO_OUT.canasta }],
+    ['regras do grupo, 4 jogadores', 4, local],
+    ['regras do grupo com lixo fechado e mortos, 2 jogadores', 2, { ...local, closedPile: true, mortoCount: 2 }],
   ];
   test.each(variants)('%s: chega ao fim sem travar nem perder cartas', (_, seats, config) => {
     for (let seed = 1; seed <= 4; seed++) {
       const rng = seedFrom(seed * 77);
-      const match = Match.create(buraco, { ...base, ...config, seats, target: 1500 }, seedFrom(seed));
+      const match = Match.create(buraco, { ...base, ...config, seats, target: 1200 }, seedFrom(seed));
       const total = config.jokers ? 108 : 104;
       let moves = 0;
-      while (!match.isOver && moves++ < 30_000) {
+      while (!match.isOver && moves++ < 6_000) {
         const state = (JSON.parse(match.serialize()) as { state: BuracoState }).state;
         const all = [state.stock, state.pile, ...state.mortos, ...state.hands,
           ...state.melds.flat().map((meld) => meld.cards)].flat();
         expect(new Set(all).size).toBe(total);
         expect(all).toHaveLength(total);
+        // Emburricada, a dupla só tem na mesa uma tentativa ainda sem os pontos.
+        state.buried.forEach((buried, team) => {
+          if (buried) expect(meldPoints(state.melds[team as Team])).toBeLessThan(state.opening[team as Team]);
+        });
         if (state.phase === 'roundOver') {
           match.dispatch(0, { type: 'nextRound' });
           continue;

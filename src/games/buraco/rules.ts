@@ -1,67 +1,99 @@
-import { buildDeck, isJoker, RANKS, rankOf, sortCards, type Card } from '../../core/cards';
+import { buildDeck, isJoker, RANKS, rankOf, sortCards, suitOf, type Card } from '../../core/cards';
 import { layMeld, type LaidMeld, type MeldRules } from '../../core/laidMelds';
 import { RuleError, type GameModule } from '../../core/match';
 import { shuffle, type RngState } from '../../core/rng';
 import { neighbor, type Direction, type Seat } from '../../core/table';
 
+/** Uma dupla, em mesa de 4, ou um jogador, em mesa de 2. */
 export type Team = 0 | 1;
+type PerTeam<T> = [T, T];
+const perTeam = <T>(make: (team: Team) => T): PerTeam<T> => [make(0), make(1)];
+
+/** O que a dupla precisa ter na mesa para bater. */
+export const GO_OUT = { free: 0, canasta: 1, clean: 2 } as const;
 
 export interface BuracoConfig {
   seats: number;
   direction: Direction;
   handSize: number;
+  mortoCount: number;
   mortoSize: number;
   target: number;
-  /** Fechado: para pegar o lixo, é preciso usar a carta de cima na hora. */
-  closedPile: boolean;
+  /** Um dos valores de `GO_OUT`. */
+  goOut: number;
+  /** Quem chega à metade do alvo começa a rodada emburricado: só baixa se abrir com `opening` pontos. */
+  buried: boolean;
+  /** Pontos para sair do emburricado: os da primeira tentativa, os da segunda, e quanto sobe depois. */
+  opening: { first: number; second: number; step: number };
+  /** Quando alguém bate, quem não baixou nada perde `penalty` em vez das cartas da mão. */
+  falls: boolean;
   /** Aceita trincas, além de sequências. */
   sets: boolean;
+  /** Aceita mais de um curinga por jogo; com mais de um, ele não vira canastra. */
+  manyWilds: boolean;
   /** Coringas impressos, além dos 2. */
   jokers: boolean;
-  /** Para bater é preciso ter uma canastra limpa; senão, basta qualquer canastra. */
-  cleanToGoOut: boolean;
+  /** Fechado: para pegar o lixo, é preciso usar a carta de cima na hora. */
+  closedPile: boolean;
   canastaSize: number;
   bonus: {
     clean: number;
     dirty: number;
-    /** Limpa do ás ao rei (ou do 2 ao ás), com 13 cartas. */
-    royal: number;
     /** Limpa de ás a ás, com 14 cartas. */
     aceToAce: number;
+    aceToAceDiamonds: number;
     goingOut: number;
-    /** Desconto de quem não pegou o morto. */
-    noMorto: number;
+    /** Batida de vez: sem ter baixado nada em vezes anteriores. */
+    goingOutAtOnce: number;
+    fall: number;
   };
 }
 
 export const defaultConfig: Omit<BuracoConfig, 'seats'> = {
   direction: 'ccw',
-  handSize: 11,
+  handSize: 15,
+  mortoCount: 0,
   mortoSize: 11,
-  target: 3000,
-  closedPile: false,
-  sets: false,
+  target: 1200,
+  goOut: GO_OUT.free,
+  buried: true,
+  opening: { first: 100, second: 120, step: 30 },
+  falls: true,
+  sets: true,
+  manyWilds: true,
   jokers: false,
-  cleanToGoOut: true,
+  closedPile: false,
   canastaSize: 7,
-  bonus: { clean: 200, dirty: 100, royal: 500, aceToAce: 1000, goingOut: 100, noMorto: 100 },
+  bonus: {
+    clean: 200,
+    dirty: 100,
+    aceToAce: 500,
+    aceToAceDiamonds: 1000,
+    goingOut: 60,
+    goingOutAtOnce: 100,
+    fall: 125,
+  },
 };
 
-/** Pontos de uma dupla (ou de um jogador, em mesa de 2) na rodada. */
+/** Pontos de uma dupla (ou de um jogador) na rodada. */
 export interface TeamResult {
   cards: number;
   canastas: number;
   goingOut: number;
-  /** Negativos: o que sobrou na mão e o morto que não foi pego. */
+  /** Negativos: o que sobrou na mão e as quedas. */
   hand: number;
-  morto: number;
+  falls: number;
   total: number;
 }
 
 export interface RoundResult {
   /** Quem bateu; null se as cartas acabaram antes. */
   winner: Seat | null;
-  teams: [TeamResult, TeamResult];
+  /** Bateu de vez. */
+  atOnce: boolean;
+  /** Quem caiu: não tinha baixado nada quando bateram. */
+  fallen: Seat[];
+  teams: PerTeam<TeamResult>;
 }
 
 export type Phase = 'draw' | 'play' | 'roundOver' | 'gameOver';
@@ -79,11 +111,24 @@ export interface BuracoState {
   /** Os que ainda não foram pegos. */
   mortos: Card[][];
   hands: Card[][];
-  melds: [LaidMeld[], LaidMeld[]];
-  tookMorto: [boolean, boolean];
+  /** Por dupla. Enquanto ela está emburricada, são os jogos da tentativa de sair. */
+  melds: PerTeam<LaidMeld[]>;
+  tookMorto: PerTeam<boolean>;
+  /** Duplas emburricadas, que ainda não saíram nesta rodada. */
+  buried: PerTeam<boolean>;
+  /** Quantos pontos cada dupla precisa para sair. */
+  opening: PerTeam<number>;
+  /** Antes da tentativa de sair em andamento, para devolver tudo se ela não bastar. */
+  before: Pick<BuracoState, 'phase' | 'pile' | 'taken' | 'swapping'> & { hand: Card[] } | null;
+  /** Quem já baixou alguma carta na rodada. */
+  laid: boolean[];
+  /** Quem tem a vez ainda não tinha baixado nada quando ela começou. */
+  fresh: boolean;
   /** A única carta do lixo, pega nesta vez: não pode voltar para lá. */
   taken: Card | null;
-  score: [number, number];
+  /** Estava de fino e pegou a única carta do lixo: não pode bater nesta vez. */
+  swapping: boolean;
+  score: PerTeam<number>;
   last: RoundResult | null;
   winner: Team | null;
 }
@@ -94,6 +139,8 @@ export type BuracoAction =
   | { type: 'take'; cards?: Card[]; meld?: number }
   /** Baixa um jogo novo ou, com `meld`, acrescenta a um da própria dupla. */
   | { type: 'meld'; cards: Card[]; meld?: number }
+  /** Desiste de sair do emburricado nesta tentativa e levanta as cartas. */
+  | { type: 'pickUp' }
   | { type: 'discard'; card: Card }
   | { type: 'nextRound' };
 
@@ -103,23 +150,29 @@ export type BuracoEvent =
   | { type: 'drew'; seat: Seat; card: Card | null }
   | { type: 'tookPile'; seat: Seat; cards: Card[] }
   | { type: 'melded'; seat: Seat; meld: number; cards: Card[]; canasta: boolean }
+  /** Saiu do emburricado, com `points` na mesa. */
+  | { type: 'opened'; seat: Seat; points: number }
+  /** Levantou as cartas; a próxima tentativa pede `opening` pontos. */
+  | { type: 'pickedUp'; seat: Seat; cards: Card[]; opening: number }
   | { type: 'discarded'; seat: Seat; card: Card }
+  /** Terminou a vez com uma carta só. */
+  | { type: 'fino'; seat: Seat }
   | { type: 'tookMorto'; seat: Seat }
   | { type: 'mortoToStock' }
   | { type: 'roundEnded'; result: RoundResult }
   | { type: 'gameEnded'; winner: Team };
 
-export interface BuracoView {
+export interface BuracoView
+  extends Pick<
+    BuracoState,
+    | 'phase' | 'round' | 'dealer' | 'turn' | 'melds' | 'tookMorto' | 'buried' | 'opening' | 'taken'
+    | 'score' | 'last' | 'winner'
+  >,
+  Pick<
+    BuracoConfig,
+    'target' | 'direction' | 'closedPile' | 'sets' | 'manyWilds' | 'canastaSize' | 'mortoCount'
+  > {
   seat: Seat;
-  phase: Phase;
-  round: number;
-  target: number;
-  direction: Direction;
-  closedPile: boolean;
-  sets: boolean;
-  canastaSize: number;
-  dealer: Seat;
-  turn: Seat;
   stockCount: number;
   /** Quantas cartas tem cada morto que ainda está na mesa. */
   mortos: number[];
@@ -128,13 +181,7 @@ export interface BuracoView {
   pileCount: number;
   hand: Card[];
   handCounts: number[];
-  melds: [LaidMeld[], LaidMeld[]];
-  tookMorto: [boolean, boolean];
-  taken: Card | null;
   canTakePile: boolean;
-  score: [number, number];
-  last: RoundResult | null;
-  winner: Team | null;
 }
 
 /** Com o lixo fechado, a de baixo só aparece quando a de cima sai. */
@@ -143,7 +190,11 @@ const VISIBLE_CLOSED = 2;
 /** Em 4, joga junto quem está frente a frente; em 2, cada um por si. */
 export const teamOf = (seat: Seat) => (seat % 2) as Team;
 export const isWild = (card: Card) => isJoker(card) || rankOf(card) === '2';
-export const meldRules = ({ sets }: Pick<BuracoConfig, 'sets'>): MeldRules => ({ sets, isWild });
+export const meldRules = ({ sets, manyWilds }: Pick<BuracoConfig, 'sets' | 'manyWilds'>): MeldRules => ({
+  sets,
+  maxWilds: manyWilds ? Infinity : 1,
+  isWild,
+});
 
 export function cardPoints(card: Card): number {
   if (isJoker(card)) return 20;
@@ -153,12 +204,19 @@ export function cardPoints(card: Card): number {
   return RANKS.indexOf(rank) + 1 <= 7 ? 5 : 10;
 }
 const pointsOf = (cards: readonly Card[]) => cards.reduce((sum, card) => sum + cardPoints(card), 0);
+export const meldPoints = (melds: readonly LaidMeld[]) => pointsOf(melds.flatMap((meld) => meld.cards));
 
-export function canastaBonus(meld: LaidMeld, { canastaSize, bonus }: BuracoConfig): number {
-  if (meld.cards.length < canastaSize) return 0;
-  if (meld.wild !== null) return bonus.dirty;
-  if (meld.kind === 'run' && meld.cards.length === RANKS.length + 1) return bonus.aceToAce;
-  if (meld.kind === 'run' && meld.cards.length === RANKS.length) return bonus.royal;
+/** Um curinga suja a canastra; dois ou mais a desfazem. */
+export const isCanasta = ({ cards, wilds }: LaidMeld, { canastaSize }: Pick<BuracoConfig, 'canastaSize'>) =>
+  cards.length >= canastaSize && wilds.length <= 1;
+
+export function canastaBonus(meld: LaidMeld, config: BuracoConfig): number {
+  const { bonus } = config;
+  if (!isCanasta(meld, config)) return 0;
+  if (meld.wilds.length > 0) return bonus.dirty;
+  if (meld.kind === 'run' && meld.cards.length === RANKS.length + 1) {
+    return suitOf(meld.cards[0]!) === 'D' ? bonus.aceToAceDiamonds : bonus.aceToAce;
+  }
   return bonus.clean;
 }
 
@@ -178,31 +236,36 @@ export function canUse(
   );
 }
 
-function hasCanastaToGoOut(state: BuracoState, team: Team): boolean {
-  const { canastaSize, cleanToGoOut } = state.config;
-  return state.melds[team].some(
-    ({ cards, wild }) => cards.length >= canastaSize && (wild === null || !cleanToGoOut),
-  );
-}
-
 const mayTakeMorto = (state: BuracoState, team: Team) =>
   !state.tookMorto[team] && state.mortos.length > 0;
 
-function requireCanasta(state: BuracoState): never {
-  const kind = state.config.cleanToGoOut ? 'uma canastra limpa' : 'uma canastra';
-  throw new RuleError(`Para bater falta ${kind}`);
+/** Por que este lugar não pode ficar sem cartas agora; null se pode bater. */
+function whyNotGoOut(state: BuracoState, seat: Seat): string | null {
+  const { config } = state;
+  if (state.swapping) return 'De fino, você não pode bater com a única carta do lixo';
+  const canastas = state.melds[teamOf(seat)].filter((meld) => isCanasta(meld, config));
+  if (config.goOut === GO_OUT.canasta && canastas.length === 0) return 'Para bater falta uma canastra';
+  if (config.goOut === GO_OUT.clean && !canastas.some(({ wilds }) => wilds.length === 0)) {
+    return 'Para bater falta uma canastra limpa';
+  }
+  return null;
 }
 
 function startRound(state: BuracoState): BuracoEvent[] {
-  const { seats, direction, handSize, mortoSize, jokers } = state.config;
+  const { seats, direction, handSize, mortoCount, mortoSize, jokers, buried, target, opening } = state.config;
   const deck = shuffle(buildDeck(RANKS, 2, jokers), state.rng);
   state.hands = Array.from({ length: seats }, () => sortCards(deck.splice(-handSize), RANKS));
-  state.mortos = [deck.splice(-mortoSize), deck.splice(-mortoSize)];
+  state.mortos = Array.from({ length: mortoCount }, () => deck.splice(-mortoSize));
   state.stock = deck;
   state.pile = [];
   state.melds = [[], []];
   state.tookMorto = [false, false];
+  state.buried = perTeam((team) => buried && state.score[team] >= target / 2);
+  state.opening = [opening.first, opening.first];
+  state.before = null;
+  state.laid = state.hands.map(() => false);
   state.taken = null;
+  state.swapping = false;
   state.turn = neighbor(state.dealer, seats, direction);
   state.phase = 'draw';
   return [{ type: 'roundStarted', dealer: state.dealer }];
@@ -221,6 +284,13 @@ function ownCards(state: BuracoState, seat: Seat, raw: unknown): Card[] {
   return raw as Card[];
 }
 
+/** Emburricada, a dupla só começa uma tentativa se der para voltar atrás. */
+function rememberBefore(state: BuracoState, seat: Seat): void {
+  if (!state.buried[teamOf(seat)] || state.before) return;
+  const { phase, pile, taken, swapping, hands } = state;
+  state.before = { phase, pile, taken, swapping, hand: hands[seat]! };
+}
+
 /** Põe as cartas na mesa, em um jogo novo ou no jogo `index` da dupla. */
 function lay(state: BuracoState, seat: Seat, cards: Card[], index: unknown): BuracoEvent {
   const melds = state.melds[teamOf(seat)];
@@ -232,25 +302,44 @@ function lay(state: BuracoState, seat: Seat, cards: Card[], index: unknown): Bur
   }
   const meld = target ? (index as number) : melds.length;
   melds[meld] = laid;
-  const { canastaSize } = state.config;
-  const before = target?.cards.length ?? 0;
-  return {
-    type: 'melded',
-    seat,
-    meld,
-    cards,
-    canasta: before < canastaSize && laid.cards.length >= canastaSize,
-  };
+  const canasta = isCanasta(laid, state.config) && !(target && isCanasta(target, state.config));
+  return { type: 'melded', seat, meld, cards, canasta };
 }
 
-/** Depois de baixar: pega o morto, bate, ou garante que ainda dá para descartar. */
+/** Depois de baixar: sai do emburricado, pega o morto, bate, ou garante que ainda dá para descartar. */
 function afterLaying(state: BuracoState, seat: Seat): BuracoEvent[] {
   const team = teamOf(seat);
   const left = state.hands[seat]!.length;
-  if (mayTakeMorto(state, team)) return left === 0 ? [takeMorto(state, seat)] : [];
-  // Sem canastra, o descarte seguinte não pode ser a última carta.
-  if (left < 2 && !hasCanastaToGoOut(state, team)) requireCanasta(state);
-  return left === 0 ? endRound(state, seat) : [];
+  const events: BuracoEvent[] = [];
+  if (state.buried[team]) {
+    const points = meldPoints(state.melds[team]);
+    if (points < state.opening[team]) return [];
+    state.buried[team] = false;
+    state.before = null;
+    events.push({ type: 'opened', seat, points });
+  }
+  state.laid[seat] = true;
+  if (mayTakeMorto(state, team)) return left === 0 ? [...events, takeMorto(state, seat)] : events;
+  // Quem não pode bater precisa de uma carta para descartar e outra para ficar.
+  const obstacle = left < 2 ? whyNotGoOut(state, seat) : null;
+  if (obstacle) throw new RuleError(obstacle);
+  return left === 0 ? [...events, ...endRound(state, seat)] : events;
+}
+
+function pickUp(state: BuracoState, seat: Seat): BuracoEvent[] {
+  requireTurn(state, seat, 'play', 'Não há cartas para levantar');
+  if (!state.before) throw new RuleError('Não há cartas para levantar');
+  const team = teamOf(seat);
+  const { first, second, step } = state.config.opening;
+  const { hand, ...rest } = state.before;
+  const cards = state.melds[team].flatMap((meld) => meld.cards).filter((card) => hand.includes(card));
+  Object.assign(state, rest);
+  state.hands[seat] = hand;
+  state.melds[team] = [];
+  state.before = null;
+  const opening = state.opening[team] === first ? second : state.opening[team] + step;
+  state.opening[team] = opening;
+  return [{ type: 'pickedUp', seat, cards, opening }];
 }
 
 function takeMorto(state: BuracoState, seat: Seat): BuracoEvent {
@@ -264,6 +353,7 @@ function draw(state: BuracoState, seat: Seat): BuracoEvent[] {
   // Nunca vazio aqui: quando o monte acaba, a rodada termina ou um morto entra no lugar.
   const card = state.stock.pop()!;
   state.hands[seat]!.push(card);
+  state.fresh = !state.laid[seat];
   state.phase = 'play';
   return [{ type: 'drew', seat, card }];
 }
@@ -274,14 +364,18 @@ function takePile(state: BuracoState, seat: Seat, rawCards: unknown, meld: unkno
   const top = cards.at(-1);
   if (!top) throw new RuleError('O lixo está vazio');
   const events: BuracoEvent[] = [{ type: 'tookPile', seat, cards }];
+  const { closedPile } = state.config;
+  const used = closedPile ? ownCards(state, seat, rawCards ?? []) : [];
+  if (closedPile) rememberBefore(state, seat);
+  state.swapping = cards.length === 1 && state.hands[seat]!.length === 1;
+  state.fresh = !state.laid[seat];
   state.pile = [];
   state.phase = 'play';
-  if (!state.config.closedPile) {
+  if (!closedPile) {
     state.hands[seat]!.push(...cards);
     state.taken = cards.length === 1 ? top : null;
     return events;
   }
-  const used = ownCards(state, seat, rawCards ?? []);
   events.push(lay(state, seat, [top, ...used], meld));
   state.hands[seat] = [...without(state.hands[seat]!, used), ...cards.slice(0, -1)];
   return [...events, ...afterLaying(state, seat)];
@@ -291,6 +385,7 @@ function putDown(state: BuracoState, seat: Seat, rawCards: unknown, meld: unknow
   requireTurn(state, seat, 'play', 'Compre antes de baixar');
   const cards = ownCards(state, seat, rawCards);
   if (cards.length === 0) throw new RuleError('Escolha as cartas');
+  rememberBefore(state, seat);
   const event = lay(state, seat, cards, meld);
   state.hands[seat] = without(state.hands[seat]!, cards);
   return [event, ...afterLaying(state, seat)];
@@ -298,21 +393,29 @@ function putDown(state: BuracoState, seat: Seat, rawCards: unknown, meld: unknow
 
 function discard(state: BuracoState, seat: Seat, card: unknown): BuracoEvent[] {
   requireTurn(state, seat, 'play', 'Não é hora de descartar');
+  const team = teamOf(seat);
+  if (state.before) {
+    throw new RuleError(`Para sair faltam ${state.opening[team] - meldPoints(state.melds[team])} pontos`);
+  }
   const [played] = ownCards(state, seat, [card]);
   const hand = state.hands[seat]!;
   if (played === state.taken && hand.length > 1) {
     throw new RuleError('Você acabou de pegar essa carta do lixo');
   }
-  const team = teamOf(seat);
   state.hands[seat] = without(hand, [played!]);
   state.pile.push(played!);
   state.taken = null;
   const events: BuracoEvent[] = [{ type: 'discarded', seat, card: played! }];
 
-  if (state.hands[seat]!.length === 0) {
+  const left = state.hands[seat]!.length;
+  if (left === 1) events.push({ type: 'fino', seat });
+  if (left === 0) {
     if (mayTakeMorto(state, team)) events.push(takeMorto(state, seat));
-    else if (hasCanastaToGoOut(state, team)) return [...events, ...endRound(state, seat)];
-    else requireCanasta(state);
+    else {
+      const obstacle = whyNotGoOut(state, seat);
+      if (obstacle) throw new RuleError(obstacle);
+      return [...events, ...endRound(state, seat)];
+    }
   }
   if (state.stock.length === 0) {
     const morto = state.mortos.pop();
@@ -320,42 +423,59 @@ function discard(state: BuracoState, seat: Seat, card: unknown): BuracoEvent[] {
     state.stock = morto;
     events.push({ type: 'mortoToStock' });
   }
+  state.swapping = false;
   state.turn = neighbor(seat, state.config.seats, state.config.direction);
   state.phase = 'draw';
   return events;
 }
 
-function scoreTeam(state: BuracoState, team: Team, winner: Seat | null): TeamResult {
-  const { bonus } = state.config;
-  const melds = state.melds[team];
-  const held = state.hands.filter((_, seat) => teamOf(seat) === team).flat();
-  const result = {
-    cards: pointsOf(melds.flatMap((meld) => meld.cards)),
-    canastas: melds.reduce((sum, meld) => sum + canastaBonus(meld, state.config), 0),
-    goingOut: winner !== null && teamOf(winner) === team ? bonus.goingOut : 0,
-    // `0 -` evita o -0, que não sobrevive ao JSON.
-    hand: 0 - pointsOf(held),
-    morto: state.tookMorto[team] ? 0 : 0 - bonus.noMorto,
-  };
-  return { ...result, total: Object.values(result).reduce((sum, points) => sum + points, 0) };
-}
-
 function endRound(state: BuracoState, winner: Seat | null): BuracoEvent[] {
-  const teams: RoundResult['teams'] = [scoreTeam(state, 0, winner), scoreTeam(state, 1, winner)];
-  state.score = [state.score[0] + teams[0].total, state.score[1] + teams[1].total];
-  state.last = { winner, teams };
+  const { config, hands, laid } = state;
+  const { bonus, falls } = config;
+  const atOnce = winner !== null && state.fresh;
+  const seats = hands.map((_, seat) => seat);
+  // Sem batida não há queda: contam as cartas da mão.
+  const fallen = falls && winner !== null ? seats.filter((seat) => seat !== winner && !laid[seat]) : [];
+  const teams = perTeam((team): TeamResult => {
+    const melds = state.melds[team];
+    const members = seats.filter((seat) => teamOf(seat) === team);
+    const down = members.filter((seat) => fallen.includes(seat));
+    const held = members.filter((seat) => !fallen.includes(seat)).flatMap((seat) => hands[seat]!);
+    const result = {
+      cards: meldPoints(melds),
+      canastas: melds.reduce((sum, meld) => sum + canastaBonus(meld, config), 0),
+      goingOut:
+        winner === null || teamOf(winner) !== team ? 0 : atOnce ? bonus.goingOutAtOnce : bonus.goingOut,
+      // `0 -` evita o -0, que não sobrevive ao JSON.
+      hand: 0 - pointsOf(held),
+      falls: 0 - down.length * bonus.fall,
+    };
+    return { ...result, total: Object.values(result).reduce((sum, points) => sum + points, 0) };
+  });
+  state.score = perTeam((team) => state.score[team] + teams[team].total);
+  state.last = { winner, atOnce, fallen, teams };
   state.taken = null;
   state.phase = 'roundOver';
   const events: BuracoEvent[] = [{ type: 'roundEnded', result: state.last }];
   const [a, b] = state.score;
   // Empate acima do alvo leva a mais uma rodada.
-  if (Math.max(a, b) >= state.config.target && a !== b) {
+  if (Math.max(a, b) >= config.target && a !== b) {
     state.winner = a > b ? 0 : 1;
     state.phase = 'gameOver';
     events.push({ type: 'gameEnded', winner: state.winner });
   }
   return events;
 }
+
+const yesNo = (id: string, label: string, yes: string, no: string, on: boolean) => ({
+  id,
+  label,
+  default: Number(on),
+  choices: [
+    { value: 1, label: yes },
+    { value: 0, label: no },
+  ],
+});
 
 export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoView> = {
   id: 'buraco',
@@ -367,53 +487,53 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       id: 'target',
       label: 'Partida até',
       default: defaultConfig.target,
-      choices: [1500, 3000, 5000].map((value) => ({ value, label: `${value} pontos` })),
+      choices: [1200, 2000, 3000].map((value) => ({ value, label: `${value} pontos` })),
     },
     {
-      id: 'closedPile',
-      label: 'Pegar o lixo',
-      default: 0,
+      id: 'handSize',
+      label: 'Cartas para cada um',
+      default: defaultConfig.handSize,
+      choices: [15, 11].map((value) => ({ value, label: `${value} cartas` })),
+    },
+    {
+      id: 'mortoCount',
+      label: 'Mortos',
+      default: defaultConfig.mortoCount,
       choices: [
-        { value: 0, label: 'Lixo aberto' },
-        { value: 1, label: 'Lixo fechado' },
+        { value: 0, label: 'Sem mortos' },
+        { value: 2, label: 'Dois mortos de 11' },
       ],
     },
     {
-      id: 'sets',
-      label: 'Jogos que valem',
-      default: 0,
-      choices: [
-        { value: 0, label: 'Só sequências' },
-        { value: 1, label: 'Também trincas' },
-      ],
-    },
-    {
-      id: 'jokers',
-      label: 'Curingas',
-      default: 0,
-      choices: [
-        { value: 0, label: 'Só os 2' },
-        { value: 1, label: 'Os 2 e coringas' },
-      ],
-    },
-    {
-      id: 'cleanToGoOut',
+      id: 'goOut',
       label: 'Para bater',
-      default: 1,
+      default: defaultConfig.goOut,
       choices: [
-        { value: 1, label: 'Canastra limpa' },
-        { value: 0, label: 'Qualquer canastra' },
+        { value: GO_OUT.free, label: 'Sem canastra' },
+        { value: GO_OUT.canasta, label: 'Com canastra' },
+        { value: GO_OUT.clean, label: 'Com canastra limpa' },
       ],
     },
+    yesNo('buried', 'Na metade dos pontos', 'Com emburricado', 'Sem emburricado', defaultConfig.buried),
+    yesNo('falls', 'Quem não baixou quando batem', 'Com quedas', 'Sem quedas', defaultConfig.falls),
+    yesNo('sets', 'Jogos que valem', 'Com trincas', 'Só sequências', defaultConfig.sets),
+    yesNo('manyWilds', 'Curingas por jogo', 'Vários curingas', 'Um curinga', defaultConfig.manyWilds),
+    yesNo('jokers', 'Cartas curinga', 'Os 2 e coringas', 'Só os 2', defaultConfig.jokers),
+    yesNo('closedPile', 'Pegar o lixo', 'Lixo fechado', 'Lixo aberto', defaultConfig.closedPile),
   ],
-  configure: (seats, { target, closedPile, sets, jokers, cleanToGoOut }) => ({
+  configure: (seats, { target, handSize, mortoCount, goOut, buried, falls, sets, manyWilds, jokers, closedPile }) => ({
     ...defaultConfig,
     seats,
     target: target!,
-    closedPile: closedPile === 1,
+    handSize: handSize!,
+    mortoCount: mortoCount!,
+    goOut: goOut!,
+    buried: buried === 1,
+    falls: falls === 1,
     sets: sets === 1,
+    manyWilds: manyWilds === 1,
     jokers: jokers === 1,
-    cleanToGoOut: cleanToGoOut === 1,
+    closedPile: closedPile === 1,
   }),
 
   setup(config, rng) {
@@ -430,7 +550,13 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       hands: [],
       melds: [[], []],
       tookMorto: [false, false],
+      buried: [false, false],
+      opening: [0, 0],
+      before: null,
+      laid: [],
+      fresh: true,
       taken: null,
+      swapping: false,
       score: [0, 0],
       last: null,
       winner: null,
@@ -451,6 +577,8 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
         return takePile(draft, seat, cards, meld);
       case 'meld':
         return putDown(draft, seat, cards, meld);
+      case 'pickUp':
+        return pickUp(draft, seat);
       case 'discard':
         return discard(draft, seat, card);
       case 'nextRound':
@@ -465,9 +593,12 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
 
   viewFor(state, seat) {
     const { config, phase, pile } = state;
+    const team = teamOf(seat);
     const hand = state.hands[seat]!;
     const top = pile.at(-1);
     const drawing = phase === 'draw' && state.turn === seat;
+    // De fino com a única carta do lixo: usá-la na hora seria bater com ela.
+    const stuck = hand.length === 1 && pile.length === 1 && !mayTakeMorto(state, team);
     return {
       seat,
       phase,
@@ -476,7 +607,9 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       direction: config.direction,
       closedPile: config.closedPile,
       sets: config.sets,
+      manyWilds: config.manyWilds,
       canastaSize: config.canastaSize,
+      mortoCount: config.mortoCount,
       dealer: state.dealer,
       turn: state.turn,
       stockCount: state.stock.length,
@@ -487,11 +620,13 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       handCounts: state.hands.map((cards) => cards.length),
       melds: state.melds,
       tookMorto: state.tookMorto,
+      buried: state.buried,
+      opening: state.opening,
       taken: state.turn === seat ? state.taken : null,
       canTakePile:
         drawing &&
         top !== undefined &&
-        (!config.closedPile || canUse(top, hand, state.melds[teamOf(seat)], meldRules(config))),
+        (!config.closedPile || (!stuck && canUse(top, hand, state.melds[team], meldRules(config)))),
       score: state.score,
       last: state.last,
       winner: state.winner,

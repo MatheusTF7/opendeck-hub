@@ -5,13 +5,15 @@ export interface LaidMeld {
   kind: 'run' | 'set';
   /** Na ordem em que ficam na mesa; em uma sequência, da menor para a maior. */
   cards: Card[];
-  /** Posição da carta que está no lugar de outra; null se o jogo é limpo. */
-  wild: number | null;
+  /** Posições das cartas que estão no lugar de outras; vazio se o jogo é limpo. */
+  wilds: number[];
 }
 
 export interface MeldRules {
   /** Aceita trincas: cartas do mesmo valor, podendo repetir naipe. */
   sets: boolean;
+  /** Quantos curingas um jogo aceita. */
+  maxWilds: number;
   isWild(card: Card): boolean;
 }
 
@@ -36,54 +38,58 @@ function runValues(cards: readonly Card[], firstAce: number): Map<number, Card> 
   return byValue;
 }
 
-function layRun(naturals: readonly Card[], wild: Card | null): LaidMeld | null {
+/** Arruma uma sequência; os curingas tapam os buracos e, se sobrarem, esticam as pontas. */
+function layRun(naturals: readonly Card[], wilds: readonly Card[]): LaidMeld | null {
   if (naturals.some((card) => suitOf(card) !== suitOf(naturals[0]!))) return null;
   for (const firstAce of [ACE_LOW, ACE_HIGH]) {
     const byValue = runValues(naturals, firstAce);
     if (!byValue) continue;
     let low = Math.min(...byValue.keys());
     let high = Math.max(...byValue.keys());
-    const gaps = high - low + 1 - byValue.size;
-    if (gaps > (wild ? 1 : 0)) continue;
-    if (wild && gaps === 0) {
-      // Sem buraco para tapar, o curinga fica na ponta de baixo, se couber.
+    if (high - low + 1 > naturals.length + wilds.length) continue;
+    if (naturals.length + wilds.length > ACE_HIGH) continue;
+    while (high - low + 1 < naturals.length + wilds.length) {
       if (low > ACE_LOW) low--;
-      else if (high < ACE_HIGH) high++;
-      else continue;
+      else high++;
     }
-    const values = Array.from({ length: high - low + 1 }, (_, i) => low + i);
-    const at = values.findIndex((value) => !byValue.has(value));
-    return {
-      kind: 'run',
-      cards: values.map((value) => byValue.get(value) ?? wild!),
-      wild: at < 0 ? null : at,
-    };
+    const left = [...wilds];
+    const at: number[] = [];
+    const cards = Array.from({ length: high - low + 1 }, (_, i) => {
+      const natural = byValue.get(low + i);
+      if (!natural) at.push(i);
+      return natural ?? left.shift()!;
+    });
+    return { kind: 'run', cards, wilds: at };
   }
   return null;
 }
 
-function laySet(naturals: readonly Card[], wild: Card | null): LaidMeld | null {
+function laySet(naturals: readonly Card[], wilds: readonly Card[]): LaidMeld | null {
   if (naturals.some((card) => rankOf(card) !== rankOf(naturals[0]!))) return null;
-  const cards = wild ? [...naturals, wild] : [...naturals];
-  return { kind: 'set', cards, wild: wild ? naturals.length : null };
+  return {
+    kind: 'set',
+    cards: [...naturals, ...wilds],
+    wilds: wilds.map((_, i) => naturals.length + i),
+  };
 }
 
 /**
- * Arruma as cartas como um jogo válido, com no máximo um curinga; null se não formarem um.
+ * Arruma as cartas como um jogo válido, com o mínimo de curingas; null se não formarem um.
  * Uma carta que pode ser curinga também vale como ela mesma: 2♠ 3♠ 4♠ é um jogo limpo.
- * Para acrescentar a um jogo da mesa, passe as cartas dele junto: o curinga muda de lugar se precisar.
+ * Todo jogo tem pelo menos uma carta que não pode ser curinga.
+ * Para acrescentar a um jogo da mesa, passe as cartas dele junto: os curingas mudam de lugar se precisar.
  */
-export function layMeld(cards: readonly Card[], { sets, isWild }: MeldRules): LaidMeld | null {
+export function layMeld(cards: readonly Card[], { sets, maxWilds, isWild }: MeldRules): LaidMeld | null {
   if (cards.length < MIN_SIZE) return null;
-  for (const wild of [null, ...cards.filter(isWild)]) {
-    const naturals = cards.filter((card) => card !== wild);
-    if (naturals.some(isJoker)) continue;
-    const run = layRun(naturals, wild);
+  const wilds = cards.filter(isWild);
+  const naturals = cards.filter((card) => !isWild(card));
+  if (naturals.length === 0) return null;
+  // Em uma sequência, só um dos curingas pode ser ele mesmo: o do naipe dela.
+  const own = wilds.filter((card) => !isJoker(card) && suitOf(card) === suitOf(naturals[0]!)).at(-1);
+  if (own && wilds.length - 1 <= maxWilds) {
+    const run = layRun([...naturals, own], wilds.filter((card) => card !== own));
     if (run) return run;
-    // Trinca só de curingas não existe.
-    if (!sets || naturals.some(isWild)) continue;
-    const set = laySet(naturals, wild);
-    if (set) return set;
   }
-  return null;
+  if (wilds.length > maxWilds) return null;
+  return layRun(naturals, wilds) ?? (sets ? laySet(naturals, wilds) : null);
 }

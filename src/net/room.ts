@@ -26,7 +26,7 @@ interface Player {
 }
 
 interface SavedRoom {
-  version: 3;
+  version: 4;
   game: string;
   settings: Settings;
   seats: (Player | null)[];
@@ -266,7 +266,7 @@ export class Room {
 
   private save(): void {
     const saved: SavedRoom = {
-      version: 3,
+      version: 4,
       game: this.game.id,
       settings: this.settings,
       seats: this.seats,
@@ -279,7 +279,7 @@ export class Room {
     try {
       const data = JSON.parse(saved) as SavedRoom;
       const game = findGame(data.game, this.games);
-      if (data.version !== 3 || !game?.seatOptions.includes(data.seats.length)) return;
+      if (data.version !== 4 || !game?.seatOptions.includes(data.seats.length)) return;
       const settings = checkSettings(game, data.settings);
       const match = data.match === null ? null : restoreMatch(data.match, this.games);
       this.game = game;

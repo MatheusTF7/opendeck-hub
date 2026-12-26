@@ -2,6 +2,8 @@ import { buildDeck, RANKS, rankOf, isJoker, sortCards, type Card } from '../core
 import { layMeld } from '../core/laidMelds';
 import { neighbor, type Seat } from '../core/table';
 import {
+  isCanasta,
+  meldPoints,
   meldRules,
   teamOf,
   type BuracoAction,
@@ -44,6 +46,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   constructor(root: HTMLElement, port: TablePort<BuracoEvent, BuracoView, BuracoAction>) {
     super(root, port);
+    this.board.classList.add('buraco');
     this.board.append(this.tags);
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
@@ -66,8 +69,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   protected async intro(): Promise<void> {
-    const { phase, round, pileCount, handCounts, melds, mortos } = this.view;
-    const untouched = pileCount === 0 && melds.flat().length === 0 && mortos.length === 2;
+    const { phase, round, pileCount, handCounts, melds } = this.view;
+    const untouched = pileCount === 0 && melds.flat().length === 0;
     if (round === 1 && phase === 'draw' && untouched && new Set(handCounts).size === 1) {
       await this.startRound();
     }
@@ -90,10 +93,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     for (const [i, event] of events.entries()) {
       if (this.closed) return;
       const next = events[i + 1]?.type;
+      const emptied = events.slice(i + 1).some(({ type }) => type === 'tookMorto');
       switch (event.type) {
         case 'roundStarted':
           this.orders.clear();
           await this.startRound();
+          await this.announceBuried();
           break;
         case 'drew':
           this.incoming = { seat: event.seat, keys: [stockKey(final.stockCount)] };
@@ -118,16 +123,29 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'melded':
           this.source = event.seat;
-          if (next === 'tookMorto') await this.stage(final, this.beforeMorto(final, event.seat));
+          if (emptied) await this.stage(final, this.beforeMorto(final, event.seat));
           else await this.layout(420);
-          if (event.canasta) {
-            this.status.textContent = `${this.name(event.seat)} fechou uma canastra!`;
-            await this.pause(900);
-          }
+          if (event.canasta) await this.announce(`${this.name(event.seat)} fechou uma canastra!`, 900);
+          break;
+        case 'opened':
+          this.drawTable();
+          await this.announce(`${this.name(event.seat)} saiu do emburricado com ${event.points} pontos!`, 1_500);
+          break;
+        case 'pickedUp':
+          this.drawTable();
+          this.status.textContent = `${this.name(event.seat)} levantou as cartas. Agora a saída pede ${event.opening} pontos`;
+          // Na própria mão, cada carta volta com o próprio elemento.
+          if (event.seat !== final.seat) this.incoming = { seat: event.seat, keys: event.cards };
+          await this.layout(420);
+          await this.pause(1_500);
+          break;
+        case 'fino':
+          this.drawTable();
+          await this.announce(`${this.name(event.seat)} está de fino!`, 1_300);
           break;
         case 'discarded':
           this.source = event.seat;
-          if (next === 'tookMorto') await this.stage(final, this.beforeMorto(final, event.seat));
+          if (emptied) await this.stage(final, this.beforeMorto(final, event.seat));
           else await this.layout(380);
           break;
         case 'tookMorto':
@@ -153,7 +171,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           const { winner } = event.result;
           this.drawTable();
           this.status.textContent =
-            winner === null ? 'As cartas acabaram' : `${this.name(winner)} bateu!`;
+            winner === null ? 'As cartas acabaram' : this.wentOut(winner, event.result.atOnce);
           await this.layout();
           await this.pause(1_800);
           break;
@@ -162,6 +180,30 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     }
     this.source = null;
     this.incoming = null;
+  }
+
+  private wentOut(winner: Seat, atOnce: boolean): string {
+    return `${this.name(winner)} bateu${atOnce ? ' de vez' : ''}!`;
+  }
+
+  private async announce(text: string, ms: number): Promise<void> {
+    this.status.textContent = text;
+    await this.pause(ms);
+  }
+
+  /** No começo da rodada, cada dupla emburricada é avisada para todos. */
+  private async announceBuried(): Promise<void> {
+    const { buried, opening, handCounts } = this.view;
+    this.drawTable();
+    for (const team of [0, 1] as const) {
+      if (!buried[team] || this.closed) continue;
+      // Com um aparelho só, a mesa é de todos: vale o nome.
+      const own = this.port.seat !== null && team === this.team;
+      const alone = handCounts.length === 2;
+      const who = own ? (alone ? 'Você está emburricado' : 'Vocês estão emburricados') :
+        `${this.teamName(team)} ${alone ? 'está emburricado' : 'estão emburricados'}`;
+      await this.announce(`${who}: para baixar, ${opening[team]} pontos em jogos`, 2_600);
+    }
   }
 
   /** Mostra um momento anterior ao resultado da ação e volta para ele. */
@@ -279,7 +321,33 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   protected override plateText(seat: Seat): string {
-    return `${this.name(seat)} · ${this.view.handCounts[seat]}`;
+    const count = this.view.handCounts[seat]!;
+    // O aviso vem antes: em tela estreita, é o nome que pode ser cortado.
+    return this.isFino(seat) ? `De fino: ${this.name(seat)}` : `${this.name(seat)} · ${count}`;
+  }
+
+  protected override drawTable(): void {
+    super.drawTable();
+    for (let seat = 0; seat < this.view.handCounts.length; seat++) {
+      const side = this.sideOf(seat);
+      if (side > 0) this.plates[side - 1]!.classList.toggle('fino', this.isFino(seat));
+    }
+  }
+
+  private isFino(seat: Seat): boolean {
+    return this.view.handCounts[seat] === 1 && this.waitingFor(this.view) !== null;
+  }
+
+  private mark(team: Team): string {
+    const { buried, tookMorto } = this.view;
+    if (buried[team]) return 'emburricado';
+    return tookMorto[team] ? 'com morto' : '';
+  }
+
+  /** Pontos na mesa na tentativa de sair do emburricado; null se não há uma em andamento. */
+  private get attempt(): number | null {
+    const melds = this.view.melds[this.team];
+    return this.view.buried[this.team] && melds.length > 0 ? meldPoints(melds) : null;
   }
 
   protected drawScore(): void {
@@ -288,10 +356,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       ...([0, 1] as const).map((team) =>
         h(
           'div',
-          { className: 'team' },
+          { className: `team${view.buried[team] ? ' buried' : ''}` },
           h('span', {}, this.teamName(team)),
           h('b', {}, points(view.score[team])),
-          h('small', {}, view.tookMorto[team] ? 'com morto' : ''),
+          h('small', {}, this.mark(team)),
         ),
       ),
     );
@@ -328,12 +396,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   private showDraw(): void {
-    const { canTakePile, closedPile, pile } = this.view;
+    const { canTakePile, closedPile, pile, seat } = this.view;
+    const you = this.isFino(seat) ? 'Você está de fino' : 'Sua vez';
     this.controls.append(this.button('Monte', () => this.send({ type: 'draw' })));
     if (!canTakePile) {
-      this.status.textContent = 'Sua vez: compre do monte';
+      this.status.textContent = `${you}: compre do monte`;
     } else if (!closedPile) {
-      this.status.textContent = 'Sua vez: monte ou lixo?';
+      this.status.textContent = `${you}: monte ou lixo?`;
       this.controls.append(this.button('Lixo', () => this.send({ type: 'take' })));
     } else {
       const top = cardText(pile.at(-1)!);
@@ -348,22 +417,29 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   private showPlay(): void {
-    const { picked } = this;
+    const { picked, attempt } = this;
+    const { buried, opening } = this.view;
     const forms = layMeld(picked, meldRules(this.view)) !== null;
     const accepted = this.someMeldAccepts;
     if (forms) this.controls.append(this.button('Baixar jogo', () => this.layDown()));
     const [only] = picked;
-    if (picked.length === 1) {
+    if (attempt !== null) {
+      if (picked.length === 0) this.controls.append(this.button('Levantar', () => this.send({ type: 'pickUp' }), 'secondary'));
+    } else if (picked.length === 1) {
       this.controls.append(this.button('Descartar', () => this.send({ type: 'discard', card: only! })));
     }
     this.status.textContent =
       picked.length === 0
-        ? 'Baixe jogos ou descarte uma carta'
+        ? attempt !== null
+          ? `Saída: ${attempt} de ${opening[this.team]} pontos. Baixe mais ou levante as cartas`
+          : buried[this.team]
+            ? `Emburricado: baixe ${opening[this.team]} pontos em jogos, ou descarte`
+            : 'Baixe jogos ou descarte uma carta'
         : accepted
           ? 'Toque no jogo marcado para juntar'
           : forms
             ? 'Essas cartas formam um jogo'
-            : picked.length === 1
+            : picked.length === 1 && attempt === null
               ? `Descartar ${cardText(only!)}?`
               : 'Ainda não formam um jogo';
   }
@@ -377,7 +453,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       ? `${this.teamName(winner)} ${this.view.handCounts.length === 2 ? 'venceu' : 'venceram'}!`
       : last.winner === null
         ? 'As cartas acabaram'
-        : `${this.name(last.winner)} bateu!`;
+        : this.wentOut(last.winner, last.atOnce);
     const row = (label: string, values: [number, number]) =>
       h('tr', {}, h('th', { scope: 'row' }, label), ...values.map((value) => h('td', {}, points(value))));
     const part = (label: string, key: keyof TeamResult) =>
@@ -395,7 +471,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           part('Canastras', 'canastas'),
           part('Batida', 'goingOut'),
           part('Cartas na mão', 'hand'),
-          part('Sem o morto', 'morto'),
+          part('Quedas', 'falls'),
           part('Rodada', 'total'),
           row('Total', score),
         ),
@@ -530,11 +606,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const { scale, step, visible, starts } = flowMelds(melds.map((meld) => meld.cards.length), area, cardWidth);
     const known = new Set(this.lastKeys);
     let fresh = 0;
-    return melds.flatMap(({ cards, wild }, index) => {
+    return melds.flatMap((meld, index) => {
+      const { cards, wilds } = meld;
       const start = starts[index]!;
       const target = own && !this.busy && !this.concealed && this.accepts(index);
-      if (cards.length >= this.view.canastaSize) {
-        const clean = wild === null;
+      if (isCanasta(meld, this.view)) {
+        const clean = wilds.length === 0;
         const height = cardWidth * scale * 1.4;
         // Cobre só os naipes, que na canastra se repetem; os valores ficam à vista.
         const size = Math.min(18, height * 0.32);
@@ -595,7 +672,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       }
     });
 
-    const left = area.x + w + 8 + cardWidth * small * 1.4 + 10;
+    const left = area.x + w + 8 + (view.mortoCount > 0 ? cardWidth * small * 1.4 + 10 : 4);
     const room = area.x + area.width - left - w;
     const count = view.pile.length;
     const step = view.closedPile ? 0 : Math.min(w * 0.42, room / Math.max(count - 1, 1));

@@ -38,6 +38,10 @@ export function describeChoice({ game: id, settings }: GameChoice): string {
 }
 
 let pickers = 0;
+/** Com mais regras que isto, elas ficam recolhidas. */
+const MAX_OPEN_RULES = 4;
+/** A escolha é redesenhada a cada mudança: guarda se as regras estavam abertas. */
+let rulesOpen = false;
 
 /** Escolha do jogo, de quantos jogam (se houver mais de uma opção) e das regras da mesa. */
 export function gamePicker(choice: GameChoice, onChange: (choice: GameChoice) => void): HTMLElement[] {
@@ -78,6 +82,14 @@ export function gamePicker(choice: GameChoice, onChange: (choice: GameChoice) =>
     return h('label', { className: 'row' }, label, input);
   };
 
+  const rules = (settings: readonly GameSetting[]): HTMLElement[] => {
+    const fields = settings.map(settingField);
+    if (fields.length <= MAX_OPEN_RULES) return fields;
+    const box = h('details', { className: 'fold', open: rulesOpen }, h('summary', {}, 'Regras da mesa'), ...fields);
+    box.ontoggle = () => (rulesOpen = box.open);
+    return [box];
+  };
+
   const { seatOptions, settings } = findGame(choice.game)!;
   return [
     options(
@@ -103,7 +115,7 @@ export function gamePicker(choice: GameChoice, onChange: (choice: GameChoice) =>
           ),
         ]
       : []),
-    ...settings.map(settingField),
+    ...rules(settings),
   ];
 }
 
