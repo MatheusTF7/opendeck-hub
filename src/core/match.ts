@@ -104,6 +104,10 @@ export class Match<Config, State, Event, View> {
     return new Match(game, game.setup(config, rng));
   }
 
+  static fromState<C, S, E, V>(game: GameModule<C, S, E, V>, state: S) {
+    return new Match(game, structuredClone(state));
+  }
+
   static restore<C, S, E, V>(game: GameModule<C, S, E, V>, saved: string) {
     const data = JSON.parse(saved) as { game: string; state: S };
     if (data.game !== game.id) throw new Error(`Partida salva de outro jogo: ${data.game}`);

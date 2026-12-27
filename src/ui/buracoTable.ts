@@ -126,7 +126,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private meldsShown = 0;
   private meldStyle = currentMeldStyle();
   private focusing = readSaved(FOCUS_KEY) !== 'off';
-  private showPreview = readSaved(PREVIEW_KEY) === 'on';
+  private showPreview = readSaved(PREVIEW_KEY) !== 'off';
   private angle = { yaw: 0, tilt: TILT.start };
   private zoom = 1;
   private pan: Point = { x: 0, y: 0 };

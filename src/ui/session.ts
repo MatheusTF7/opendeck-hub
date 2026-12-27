@@ -42,15 +42,15 @@ const SKIP_KEY = 'skip-deal';
 export const alwaysSkipsDeal = () => readSaved(SKIP_KEY) === '1';
 export const setAlwaysSkipDeal = (on: boolean) => writeSaved(SKIP_KEY, on ? '1' : '0');
 
-export function localPort(session: Session, onExit: () => void): AnyPort {
+export function localPort(session: Session, onExit: () => void, { temporary = false } = {}): AnyPort {
   const { names, hideHands, match } = session;
-  saveSession(session);
-  let always = alwaysSkipsDeal();
+  if (!temporary) saveSession(session);
+  let always = temporary || alwaysSkipsDeal();
   return {
     seat: null,
     names,
     hideHands,
-    finishLabel: 'Voltar ao início',
+    finishLabel: temporary ? 'Voltar aos cenários' : 'Voltar ao início',
     deal: {
       canSkip: true,
       get always() {
@@ -59,13 +59,14 @@ export function localPort(session: Session, onExit: () => void): AnyPort {
       skip() {},
       setAlways(on) {
         always = on;
-        setAlwaysSkipDeal(on);
+        if (!temporary) setAlwaysSkipDeal(on);
       },
     },
     viewFor: (seat) => match.viewFor(seat),
     subscribe: (seat, listener) => match.subscribe(seat, listener),
     send(seat, action) {
       match.dispatch(seat, action);
+      if (temporary) return;
       if (match.isOver) clearSession();
       else saveSession(session);
     },

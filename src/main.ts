@@ -1,5 +1,6 @@
 import '@fontsource-variable/bricolage-grotesque';
 import './style.css';
+import type { AnyMatch } from './core/match';
 import { findGame } from './games';
 import { AppHost, inApp } from './net/appHost';
 import { HostClient, playerToken } from './net/client';
@@ -18,6 +19,7 @@ import { joinPage } from './ui/joinPage';
 import { Navigation, setHash, type Page, type Screen } from './ui/navigation';
 import { NetworkGame } from './ui/network';
 import { renderQrJoin } from './ui/qrJoin';
+import { scenariosPage } from './ui/scenariosPage';
 import { loadSession, localPort, type Session } from './ui/session';
 import { confirmLoss } from './ui/shell';
 import { tableOf } from './ui/tables';
@@ -49,6 +51,8 @@ function draw(screen: Screen): Page {
       return rulesPage(screen.game, goBack);
     case 'local':
       return localPage(screen.game, goBack, startLocal);
+    case 'scenarios':
+      return scenariosPage(goBack, startScenario);
     case 'join':
       return joinPage({ hasCodes: HAS_SIGNAL, onBack: goBack, onInvite: accept });
     case 'you':
@@ -68,6 +72,7 @@ function home(): Page {
     ],
     canInstall: isSite,
     onGame: (game) => navigation.go({ at: 'game', game }),
+    onScenarios: () => navigation.go({ at: 'scenarios' }),
     onYou: () => navigation.go({ at: 'you' }),
     // O app só hospeda; no PC há uma sala só, sem nada para ler ou digitar.
     ...(!inApp && { onJoin: isSite ? () => navigation.go({ at: 'join' }) : () => joinLanRoom() }),
@@ -79,11 +84,16 @@ function home(): Page {
 async function startLocal(session: Session, choice: GameChoice): Promise<void> {
   const old = loadSession();
   if (old && !(await confirmReplace(old.match.gameId))) return;
-  showTable(session, choice);
+  showTable(session, { choice });
+}
+
+function startScenario(match: AnyMatch): void {
+  const names = Array.from({ length: match.seatCount }, (_, seat) => `Jogador ${seat + 1}`);
+  showTable({ names, hideHands: false, match }, { temporary: true });
 }
 
 /** `choice` só vem em uma partida nova, para contar o que foi sorteado. */
-function showTable(session: Session, choice?: GameChoice): void {
+function showTable(session: Session, { choice, temporary = false }: { choice?: GameChoice; temporary?: boolean } = {}): void {
   navigation.play(() => {
     table.close();
     return false;
@@ -91,9 +101,10 @@ function showTable(session: Session, choice?: GameChoice): void {
   const table = tableOf(session.match.gameId).open(
     root,
     localPort(session, () => {
+      if (temporary) return goBack();
       table.close();
       goHome();
-    }),
+    }, { temporary }),
   );
   if (choice) showDraw(root, choice, session.names, session.match.viewFor(0));
 }
