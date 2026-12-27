@@ -522,9 +522,11 @@ h1:focus { outline: none; }
 .card[data-mini='strip'] .index { grid-auto-flow: column; column-gap: calc(var(--card-w) * 0.04); line-height: 1; }
 .card[data-mini='strip'] .index b, .card[data-mini='strip'] .index i { font-size: calc(var(--card-w) * 0.5); }
 /* Na mão, o valor e o naipe ficam no canto que as cartas vizinhas deixam à vista. */
-.card[data-mini='stack'].index-corner .index { inset: 4% auto auto 2%; width: 34%; line-height: 0.94; }
-.card[data-mini='stack'].index-corner .index b { font-size: calc(var(--card-w) * 0.39); letter-spacing: -0.1em; }
-.card[data-mini='stack'].index-corner .index i { font-size: calc(var(--card-w) * 0.39); }
+[data-reduced-hand] .index-corner .art { display: none; }
+[data-reduced-hand] .index-corner .side { border-radius: calc(var(--card-w) * 0.12); }
+[data-reduced-hand] .index-corner .index { top: 4%; width: 34%; line-height: 0.94; }
+[data-reduced-hand] .index-corner .index b { font-size: calc(var(--card-w) * 0.39); letter-spacing: -0.1em; }
+[data-reduced-hand] .index-corner .index i { font-size: calc(var(--card-w) * 0.39); }
 
 /* Um botão sobre cada jogo da mesa. */
 .meld-layer { position: absolute; inset: 0; z-index: 150; pointer-events: none; }
@@ -774,3 +776,9 @@ h1:focus { outline: none; }
   .menu .options { grid-template-columns: repeat(3, 1fr); }
   .menu .options legend { grid-column: 1 / -1; }
 }
+.deck-settings { margin-bottom: 16px; }
+.deck-settings summary { padding-block: 10px; cursor: pointer; font-weight: 650; }
+.deck-settings .art-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.deck-settings .art-options[name='deck'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.deck-settings .option { padding-inline: 3px; font-size: 0.875rem; overflow-wrap: anywhere; }
+.deck-settings .sample img { display: block; width: 36px; max-width: 100%; border-radius: 4px; }

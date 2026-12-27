@@ -36,9 +36,11 @@ const pick = (options: readonly ArtOption[], id: string | null) =>
 /** Vale só para este aparelho; os outros jogadores veem o baralho que escolheram. */
 let deck = pick(decks, readSaved('deck'));
 let back = pick(backs, readSaved('back'));
+let reducedHand = readSaved('reduced-hand') === 'on';
 
 export const currentDeck = () => deck;
 export const currentBack = () => back;
+export const hasReducedHand = () => reducedHand;
 export function chooseDeck(option: ArtOption): void {
   deck = option;
   writeSaved('deck', option.id);
@@ -46,6 +48,10 @@ export function chooseDeck(option: ArtOption): void {
 export function chooseBack(option: ArtOption): void {
   back = option;
   writeSaved('back', option.id);
+}
+export function chooseReducedHand(on: boolean): void {
+  reducedHand = on;
+  writeSaved('reduced-hand', on ? 'on' : 'off');
 }
 
 const SUIT_FILE: Record<Suit, string> = { S: 'spades', H: 'hearts', C: 'clubs', D: 'diamonds' };

@@ -1,6 +1,7 @@
+import { deckFields } from './deckPicker';
 import { h } from './dom';
-import type { DealControl } from './table';
 import { chooseHandStyle, currentHandStyle, HAND_STYLES } from './handLayout';
+import type { DealControl } from './table';
 
 /** Uma escolha entre várias, com a explicação de cada uma. */
 export function optionsField<Id extends string>(
@@ -37,11 +38,11 @@ export const skipDealField = (onChange: (on: boolean) => void) =>
   checkField('Sempre pular a animação de dar as cartas', 'skip-deal', onChange);
 
 /**
- * Opções da mesa. A forma da mão e a tela cheia só valem neste aparelho; `onHandStyle` avisa
- * que a mão mudou. Pular a animação vale para todos e só aparece para o anfitrião.
+ * Opções da mesa. A forma da mão, o baralho e a tela cheia só valem neste aparelho.
+ * Pular a animação vale para todos e só aparece para o anfitrião.
  * `extras` é o lugar das opções que só um jogo tem.
  */
-export function tableMenu(onHandStyle: () => void, deal: () => DealControl) {
+export function tableMenu(onHandStyle: () => void, onDeckChange: () => void, deal: () => DealControl) {
   const skip = skipDealField((on) => deal().setAlways(on));
   const fullscreen = h('button', {
     className: 'secondary',
@@ -67,6 +68,7 @@ export function tableMenu(onHandStyle: () => void, deal: () => DealControl) {
       chooseHandStyle(id);
       onHandStyle();
     }),
+    h('details', { className: 'deck-settings' }, h('summary', {}, 'Baralho'), ...deckFields(['QH'], onDeckChange)),
     extras,
     skip.field,
     fullscreen,

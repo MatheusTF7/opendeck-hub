@@ -4,6 +4,7 @@ import type { Seat } from '../core/table';
 import { readSaved, writeSaved } from '../net/storage';
 import { isArenaWide } from './arenaLayout';
 import type { Rect } from './buracoLayout';
+import { hasReducedHand } from './cardArt';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, fanOf } from './handLayout';
@@ -74,6 +75,7 @@ interface HandOptions {
  */
 export abstract class BaseTable<Event, View extends CardView, Action> implements GameTable {
   protected readonly scene: CardScene;
+  private readonly scenes: CardScene[] = [];
   protected readonly scoreBar = h('div', { className: 'score' });
   protected readonly info = h('div', { className: 'info' });
   protected readonly status = h('p', { role: 'status' });
@@ -148,6 +150,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
         this.handStyle = currentHandStyle();
         void this.layout();
       },
+      () => {
+        this.board.toggleAttribute('data-reduced-hand', hasReducedHand());
+        for (const scene of this.scenes) scene.refreshArt();
+      },
       () => this.port.deal,
     ));
     this.board = h(
@@ -165,6 +171,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       this.dialog,
       menu.dialog,
     );
+    this.board.toggleAttribute('data-reduced-hand', hasReducedHand());
     // Esc não pode fechar o resultado: sem ele não há como seguir.
     this.dialog.addEventListener('cancel', (event) => event.preventDefault());
     this.view = port.viewFor(port.seat ?? 0);
@@ -173,11 +180,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   protected createScene(): CardScene {
-    return new CardScene(
+    const scene = new CardScene(
       (id) => this.tap(id),
       (id, at) => this.drag(id, at),
       (dropped) => this.release(dropped),
     );
+    this.scenes.push(scene);
+    return scene;
   }
 
   protected start(): void {
@@ -789,7 +798,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
           y: y - (dragged ? 0.1 : raise) * geometry.cardHeight,
           rotation,
           scale,
-          ...(card && { look: cardLook, tap: card, mini: 'stack' as const, index: 'corner' as const }),
+          ...(card && { look: cardLook, tap: card, index: 'corner' as const }),
           ...(dealt && { delay: dealt.delay }),
         };
         if (dragged?.lifted) {

@@ -44,7 +44,7 @@ export interface Placement extends Point {
   delay?: number;
   /** target: as cartas escolhidas podem ir para cá. */
   look?: 'playable' | 'selected' | 'blocked' | 'target' | undefined;
-  /** `top`: índice em linha; `corner`: conserva o índice no canto de uma carta simplificada. */
+  /** `top`: índice em linha; `corner`: índice no canto da carta da mão, inclusive no modo reduzido. */
   index?: 'top' | 'corner';
   /** Só o valor e o naipe, sem a arte: um sobre o outro ou, em uma carta baixa, lado a lado. */
   mini?: 'stack' | 'strip';
@@ -117,6 +117,10 @@ export class CardScene {
     this.element.style.setProperty('--card-w', `${width}px`);
   }
 
+  refreshArt(): void {
+    for (const card of this.cards.values()) card.refreshArt();
+  }
+
   /** Resolve quando as cartas chegam ao lugar. */
   async render(placements: readonly Placement[], ms = MOVE_MS): Promise<void> {
     const motion = reducedMotion.matches ? 0 : 1;
@@ -167,15 +171,21 @@ export class CardScene {
 
 /** Uma carta física: sempre tem verso; só tem frente enquanto alguém pode vê-la. */
 class CardElement {
+  private readonly back = picture(backUrl());
   private readonly flipper = h(
     'span',
     { className: 'flipper' },
-    h('span', { className: 'side back' }, picture(backUrl())),
+    h('span', { className: 'side back' }, this.back),
   );
   readonly element = h('button', { className: 'card', type: 'button' }, this.flipper);
   private card: Card | null = null;
   private front: HTMLElement | null = null;
   private clearing: ReturnType<typeof setTimeout> | undefined;
+
+  refreshArt(): void {
+    this.back.src = backUrl();
+    if (this.card) this.front!.querySelector('img')!.src = artUrl(this.card);
+  }
 
   place(placement: Placement, index: number, duration: number, delay: number): void {
     const { x, y, rotation = 0, scale = 1, card, look, dim = false, index: corner, mini, mark, tap, label } = placement;
