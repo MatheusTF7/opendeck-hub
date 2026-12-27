@@ -146,7 +146,7 @@ function openWebRoom(choice?: GameChoice): void {
   playInRoom({
     // Só a primeira ligação começa do zero: as seguintes retomam a mesma sala.
     connect: (handlers) => (host = new WebHost(choice !== undefined && !host)).connect(handlers),
-    invite: () => host!.invite(),
+    invite: (log) => host!.invite(log),
     hosting: true,
     ...(choice && { choice }),
   });
@@ -161,8 +161,8 @@ async function openAppRoom(choice?: GameChoice): Promise<void> {
   );
 }
 
-function accept(invite: Invite): void {
-  if (invite.kind === 'offer') joinByQr(invite.offer);
+function accept(invite: Invite, releaseCamera?: () => void): void {
+  if (invite.kind === 'offer') joinByQr(invite.offer, releaseCamera);
   else enterRoom(invite.code);
 }
 
@@ -173,13 +173,14 @@ function enterRoom(code: string): void {
 }
 
 /** O convite só vale uma vez: sai do endereço assim que é usado. */
-function joinByQr(offer: string): void {
+function joinByQr(offer: string, releaseCamera?: () => void): void {
   navigation.play(() => {
     waiting.close();
     return false;
   });
   const waiting = renderQrJoin(root, {
     offer,
+    releaseCamera,
     onExit: goHome,
     onJoin(guest) {
       playInRoom(

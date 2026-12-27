@@ -1,5 +1,6 @@
 import { randomToken, type HostLink, type LinkHandlers } from './client';
 import { HOST_HASH, roomHash } from './invite';
+import type { LinkLog } from './linkLog';
 import { LocalRoom } from './localRoom';
 import type { Connection } from './room';
 import { QrHost } from './qrLink';
@@ -42,7 +43,7 @@ export class WebHost {
   private handlers: LinkHandlers | null = null;
   private closed = false;
 
-  readonly invite = () => this.qr.invite();
+  readonly invite = (log: LinkLog) => this.qr.invite(log);
 
   /** `fresh`: uma sala nova, em vez de retomar a última. O código continua o mesmo. */
   constructor(fresh = false) {

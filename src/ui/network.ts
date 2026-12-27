@@ -1,5 +1,6 @@
 import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import { savedName, type HostLink, type LinkHandlers } from '../net/client';
+import type { LinkLog } from '../net/linkLog';
 import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
 import type { QrInvite } from '../net/qrLink';
 import type { GameChoice } from './choices';
@@ -18,7 +19,7 @@ interface NetworkOptions {
   /** A sala roda neste aparelho: sair dela a fecha para todos. */
   hosting: boolean;
   /** Chamar alguém sem depender de serviço nenhum; só para quem hospeda no navegador. */
-  invite?: () => Promise<QrInvite>;
+  invite?: (log: LinkLog) => Promise<QrInvite>;
   /** Convidado de uma sala sem endereço: só o anfitrião pode chamar mais gente. */
   joinedByQr?: boolean;
   /** O jogo escolhido antes de abrir a sala. Não muda uma sala em que já há mais gente. */

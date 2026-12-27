@@ -9,7 +9,7 @@ interface JoinOptions {
   /** Há o serviço que apresenta os aparelhos: dá para entrar pelo código da sala. */
   hasCodes: boolean;
   onBack(): void;
-  onInvite(invite: Invite): void;
+  onInvite(invite: Invite, releaseCamera?: () => void): void;
 }
 
 const OTHER_QR = 'Este QR code não é de uma sala do OpenDeck.';
@@ -26,10 +26,18 @@ export function joinPage({ hasCodes, onBack, onInvite }: JoinOptions): Page {
   const frame = h('div', { className: 'viewfinder' }, camera.video, h('span', { className: 'aim' }));
   const status = h('p', { className: 'status', role: 'status' }, 'Abrindo a câmera…');
   const retry = action('Tentar de novo', () => void scan(), 'plain');
+  const releaseCamera = () => camera.close();
+  let preparingAnswer = false;
 
   const enter = (invite: Invite) => {
-    camera.close();
-    onInvite(invite);
+    if (invite.kind === 'offer') {
+      // A captura fica ativa até o WebRTC terminar de coletar os endereços da resposta.
+      preparingAnswer = true;
+      onInvite(invite, releaseCamera);
+    } else {
+      releaseCamera();
+      onInvite(invite);
+    }
   };
   const scan = async () => {
     retry.hidden = true;
@@ -48,6 +56,7 @@ export function joinPage({ hasCodes, onBack, onInvite }: JoinOptions): Page {
         status.textContent = invite ? NO_SERVICE : OTHER_QR;
       }
     } catch (error) {
+      camera.stop();
       frame.hidden = true;
       retry.hidden = false;
       status.textContent = error instanceof Error ? error.message : String(error);
@@ -64,7 +73,12 @@ export function joinPage({ hasCodes, onBack, onInvite }: JoinOptions): Page {
     ...(hasCodes ? [codeForm((code) => enter({ kind: 'room', code }))] : []),
   );
   void scan();
-  return { element, close: () => camera.close() };
+  return {
+    element,
+    close: () => {
+      if (!preparingAnswer) releaseCamera();
+    },
+  };
 }
 
 function codeForm(onCode: (code: string) => void): HTMLElement {

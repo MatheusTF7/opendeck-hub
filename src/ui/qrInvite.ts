@@ -1,4 +1,5 @@
 import { renderSVG } from 'uqr';
+import { LinkLog } from '../net/linkLog';
 import type { QrInvite } from '../net/qrLink';
 import { QrSignalError } from '../net/qrSignal';
 import { h } from './dom';
@@ -7,7 +8,7 @@ import { QrCamera } from './qrCamera';
 import { action, screen } from './shell';
 
 /** Tela do anfitrião: mostra o convite e, embaixo, lê a resposta de cada convidado. */
-export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): void; readonly isOpen: boolean } {
+export function openQrInvite(newInvite: (log: LinkLog) => Promise<QrInvite>): { close(): void; readonly isOpen: boolean } {
   const qr = h('div', { className: 'qr', role: 'img', ariaLabel: 'QR code do convite' });
   const camera = new QrCamera({
     purpose: 'ela lê o QR code do convidado',
@@ -56,34 +57,39 @@ export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): voi
     dialog.remove();
   };
 
-  const show = (next: QrInvite) => {
-    invite = next;
-    details.add(next.log);
-    qr.innerHTML = renderSVG(next.url, { border: 2 });
-  };
-
   /** Chama um convidado. A câmera só fica acesa até ler o QR code dele. */
   const run = async () => {
+    const log = new LinkLog();
+    details.add(log);
+    invite = null;
+    qr.replaceChildren();
     retry.hidden = true;
     steps.hidden = false;
     status.textContent = 'Abrindo a câmera…';
+    log.add('abrindo a câmera');
     try {
       // A câmera vem antes do convite: com ela liberada, o navegador deixa de esconder o IP da
       // rede, e a ligação funciona mesmo em roteadores que bloqueiam os nomes `.local`.
       await camera.open();
       if (closed) return;
-      const next = await newInvite();
+      status.textContent = 'Preparando o convite…';
+      log.add('câmera aberta, preparando o convite');
+      const next = await newInvite(log);
       if (closed) return next.cancel();
-      show(next);
+      invite = next;
+      qr.innerHTML = renderSVG(next.url, { border: 2 });
       status.textContent = 'Esperando o QR code do convidado…';
-      await acceptOne(next);
+      log.add('esperando a leitura da resposta');
+      await acceptOne(next, log);
       if (closed) return;
       joined++;
       rest(joined === 1 ? '1 jogador entrou.' : `${joined} jogadores entraram.`, 'Chamar mais um');
     } catch (error) {
       if (closed) return;
+      const message = messageOf(error);
+      log.add(`erro: ${message}`);
       invite?.cancel();
-      rest(messageOf(error), 'Tentar de novo');
+      rest(message, 'Tentar de novo');
     }
   };
 
@@ -101,7 +107,7 @@ export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): voi
   };
 
   /** Lê até achar a resposta deste convite; QR codes errados só geram um aviso. */
-  const acceptOne = async (current: QrInvite) => {
+  const acceptOne = async (current: QrInvite, log: LinkLog) => {
     for (;;) {
       const text = await camera.read(handled);
       if (text === null) return;
@@ -113,6 +119,7 @@ export function openQrInvite(newInvite: () => Promise<QrInvite>): { close(): voi
         });
       } catch (error) {
         if (!(error instanceof QrSignalError)) throw error;
+        log.add(`QR code recusado: ${error.message}`);
         status.textContent = error.message;
       }
     }

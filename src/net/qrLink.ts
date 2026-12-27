@@ -9,7 +9,7 @@ import { offerTag, packAnswer, packOffer, QrSignalError, unpackAnswer, unpackOff
  * Refazer a ligação exige ler os códigos de novo, então aqui nada desiste antes da hora:
  * um silêncio (tela apagada, Wi-Fi oscilando) só suspende o jogador, e o canal continua valendo.
  */
-const GATHER_MS = 3_000;
+const GATHER_MS = 8_000;
 const CONNECT_MS = 15_000;
 const MAX_GUESTS = 12;
 const LOST = 'Ligação perdida. Se não voltar, leia um novo QR code do anfitrião.';
@@ -19,14 +19,27 @@ const newPeer = () => new RTCPeerConnection({ iceServers: [] });
 
 /** Os endereços precisam ir todos no mesmo QR code, então espera o navegador listar. */
 async function describe(peer: RTCPeerConnection, log: LinkLog): Promise<string> {
-  const gathered = new Promise<void>((resolve) => {
-    const check = () => peer.iceGatheringState === 'complete' && resolve();
-    peer.addEventListener('icegatheringstatechange', check);
-    setTimeout(resolve, GATHER_MS);
-  });
   await peer.setLocalDescription();
-  await gathered;
-  const { sdp } = peer.localDescription!;
+  if (peer.iceGatheringState !== 'complete') {
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        peer.removeEventListener('icegatheringstatechange', check);
+        resolve();
+      };
+      const check = () => {
+        if (peer.iceGatheringState === 'complete') finish();
+      };
+      const timer = setTimeout(() => {
+        log.add('prazo para coletar endereços atingido');
+        finish();
+      }, GATHER_MS);
+      peer.addEventListener('icegatheringstatechange', check);
+      check();
+    });
+  }
+  const sdp = peer.localDescription?.sdp;
+  if (!sdp || peer.signalingState === 'closed') throw new Error('A ligação foi encerrada antes de preparar o QR code.');
   log.add(`endereços deste aparelho: ${addressesIn(sdp).join(', ') || 'nenhum'}`);
   return sdp;
 }
@@ -35,7 +48,6 @@ async function describe(peer: RTCPeerConnection, log: LinkLog): Promise<string> 
 
 /** Um convite serve para um jogador só. */
 export interface QrInvite {
-  readonly log: LinkLog;
   /** Endereço para o QR code: a câmera comum do celular já abre o jogo. */
   url: string;
   /**
@@ -53,20 +65,23 @@ export class QrHost {
 
   constructor(private readonly room: Room) {}
 
-  async invite(): Promise<QrInvite> {
+  async invite(log: LinkLog): Promise<QrInvite> {
     const peer = newPeer();
-    const log = new LinkLog();
     log.watch(peer);
     const channel = peer.createDataChannel('sala');
     let joined = false;
     const cancel = () => {
       if (!joined) peer.close();
     };
-    let sdp: string;
     let offer: string;
+    let tag: string;
+    let advertised: string[];
     try {
-      sdp = await describe(peer, log);
+      const sdp = await describe(peer, log);
       offer = packOffer(sdp);
+      tag = offerTag(sdp);
+      advertised = addressesIn(unpackOffer(offer));
+      log.add(`endereços no convite: ${advertised.join(', ')}`);
     } catch (error) {
       cancel();
       throw error;
@@ -80,12 +95,11 @@ export class QrHost {
       };
     });
     return {
-      log,
       url: location.origin + location.pathname + OFFER_HASH + offer,
       cancel,
       async accept(text, onRead) {
         const answer = unpackAnswer(text);
-        if (answer.tag !== offerTag(sdp)) {
+        if (answer.tag !== tag) {
           throw new QrSignalError('Este QR code é de outro convite. Peça para ler o que está nesta tela.');
         }
         onRead();
@@ -97,9 +111,9 @@ export class QrHost {
           timer = setTimeout(
             // Os testes de rede são anotados antes: quem recebe o erro descarta a ligação.
             () =>
-              void log.addChecks(peer).then(() => {
+              void log.addChecks(peer).then((checks) => {
                 log.add('desistiu de esperar');
-                reject(new Error(explainFailure(addressesIn(sdp), theirs)));
+                reject(new Error(explainFailure(advertised, theirs, checks)));
               }),
             CONNECT_MS,
           );
@@ -165,14 +179,14 @@ function isHello(raw: string): boolean {
 // ---- Convidado ----
 
 export class QrGuest {
-  readonly log = new LinkLog();
   private readonly peer = newPeer();
   private channel: RTCDataChannel | null = null;
   private events: PipeEvents | null = null;
   private isOpen = false;
+  private pendingChecks: ReturnType<typeof setTimeout> | undefined;
 
   /** `onJoin` é chamado uma vez, quando o anfitrião aceita a resposta. */
-  constructor(private readonly onJoin: () => void) {
+  constructor(private readonly onJoin: () => void, readonly log = new LinkLog()) {
     this.log.watch(this.peer);
     this.peer.ondatachannel = ({ channel }) => {
       this.channel = channel;
@@ -185,8 +199,12 @@ export class QrGuest {
         this.isOpen = false;
         events?.onClose(LOST);
       };
-      if (channel.readyState === 'open') this.onJoin();
-      else channel.onopen = () => this.onJoin();
+      const opened = () => {
+        clearTimeout(this.pendingChecks);
+        this.onJoin();
+      };
+      if (channel.readyState === 'open') opened();
+      else channel.onopen = opened;
     };
     // Enquanto o anfitrião não lê a resposta, a tentativa pode até "falhar"; ela revive quando ele lê.
     this.peer.onconnectionstatechange = () => this.resume();
@@ -197,7 +215,10 @@ export class QrGuest {
     const sdp = unpackOffer(offer);
     this.log.add(`convite lido: ${addressesIn(sdp).join(', ')}`);
     await this.peer.setRemoteDescription({ type: 'offer', sdp });
-    return packAnswer(await describe(this.peer, this.log), offerTag(sdp));
+    const answer = packAnswer(await describe(this.peer, this.log), offerTag(sdp));
+    this.log.add(`endereços na resposta: ${addressesIn(unpackAnswer(answer).sdp).join(', ')}`);
+    this.pendingChecks = setTimeout(() => void this.log.addChecks(this.peer), CONNECT_MS);
+    return answer;
   }
 
   /** Fechar o canal do jogo não desfaz a ligação: abrir de novo a reaproveita. */
@@ -224,6 +245,7 @@ export class QrGuest {
   };
 
   close(): void {
+    clearTimeout(this.pendingChecks);
     this.events = null;
     this.peer.close();
   }

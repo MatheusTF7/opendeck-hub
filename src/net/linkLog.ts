@@ -1,3 +1,5 @@
+type CheckResult = 'no-response' | 'reached-peer' | 'unknown';
+
 /** O que aconteceu em uma ligação por QR code, para quem joga poder ver (e copiar) quando ela falha. */
 export class LinkLog {
   readonly lines: string[] = [];
@@ -21,13 +23,19 @@ export class LinkLog {
   }
 
   /** Quantos testes foram e voltaram em cada caminho: mostra se algo do outro aparelho chega aqui. */
-  async addChecks(peer: RTCPeerConnection): Promise<void> {
+  async addChecks(peer: RTCPeerConnection): Promise<CheckResult> {
     try {
       const stats = await peer.getStats();
       let found = false;
-      stats.forEach((pair) => {
-        if (pair.type !== 'candidate-pair') return;
+      let sent = false;
+      let reached = false;
+      let hasResponseCounts = true;
+      for (const pair of stats.values()) {
+        if (pair.type !== 'candidate-pair') continue;
         found = true;
+        sent ||= pair.requestsSent > 0;
+        reached ||= pair.state === 'succeeded' || pair.responsesReceived > 0 || pair.requestsReceived > 0;
+        hasResponseCounts &&= typeof pair.responsesReceived === 'number' && typeof pair.requestsReceived === 'number';
         const end = (id: string) => {
           const { address, port } = stats.get(id) ?? {};
           return `${address || 'oculto'}:${port ?? '?'}`;
@@ -37,11 +45,14 @@ export class LinkLog {
             `enviados ${pair.requestsSent ?? '?'}, respondidos ${pair.responsesReceived ?? '?'}, ` +
             `recebidos ${pair.requestsReceived ?? '?'}`,
         );
-      });
+      }
       if (!found) this.add('nenhum caminho testado');
+      if (reached) return 'reached-peer';
+      if (sent && hasResponseCounts) return 'no-response';
     } catch (error) {
       this.add(`sem estatísticas: ${String(error)}`);
     }
+    return 'unknown';
   }
 }
 
@@ -53,7 +64,10 @@ export const addressesIn = (sdp: string): string[] =>
  * Pista para quem joga. Compara só o começo dos IPs, e apenas quando os dois lados os mostram:
  * é um palpite, porque há redes maiores que isso.
  */
-export function explainFailure(mine: string[], theirs: string[]): string {
+export function explainFailure(mine: string[], theirs: string[], checks: CheckResult = 'unknown'): string {
+  if (checks === 'reached-peer') {
+    return 'Os aparelhos trocaram dados de teste. O canal do jogo não abriu. Mantenham o jogo aberto e leiam um novo QR code.';
+  }
   const networks = (addresses: string[]) => {
     // IPv6 não vai no QR code, então não conta como caminho nem como endereço oculto.
     const usable = addresses.filter((address) => address.split(':').length === 2);
@@ -66,6 +80,13 @@ export function explainFailure(mine: string[], theirs: string[]): string {
     return (
       `Os aparelhos parecem estar em redes diferentes (${here.join(', ')} e ${there.join(', ')}). ` +
       'Liguem os dois no mesmo Wi-Fi e leiam o novo QR code.'
+    );
+  }
+  if (checks === 'no-response') {
+    return (
+      'Os QR codes foram lidos. Os testes de rede ficaram sem resposta. ' +
+      'Desliguem a VPN, se estiver ativa, e tentem os dois em outro Wi-Fi. ' +
+      'Alguns roteadores isolam os aparelhos mesmo quando estão na mesma rede.'
     );
   }
   return (

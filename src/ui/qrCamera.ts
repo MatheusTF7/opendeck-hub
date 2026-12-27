@@ -50,6 +50,8 @@ export class QrCamera {
   stop(): void {
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
+    this.video.srcObject = null;
+    this.scan = () => null;
   }
 }
 
