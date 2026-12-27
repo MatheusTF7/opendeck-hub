@@ -51,7 +51,7 @@ export interface Pill extends Point {
   inset: number;
 }
 
-/** A mão fechada de um jogador; em terceira pessoa, a de quem joga também. */
+/** A mão fechada dos outros jogadores. */
 export interface HandSpot extends Point {
   rotation: 0 | 90;
   scale: number;
@@ -375,7 +375,7 @@ export function outsideLayout(plan: Rect, cardWidth: number, seats: number, turn
   const strip = Math.min(Math.max(short * 0.08, 18), 30);
   const spread = short * 0.2;
   const sides = meldSides(seats);
-  const taken = [...sides.ours, ...sides.opponents];
+  const taken = [...sides.ours, ...sides.opponents].filter((side) => side !== 0);
   /** Quem está em cada lado de quem olha. */
   const at = (seen: Side) => taken.find((side) => (((side - turn) % 4) + 4) % 4 === seen);
   const [near, right, far, left] = [at(0), at(1), at(2), at(3)];
@@ -386,18 +386,19 @@ export function outsideLayout(plan: Rect, cardWidth: number, seats: number, turn
     x: center.x - plan.width / 2 + WOOD + sideMargin,
     y: center.y - plan.height / 2 + WOOD + edge,
     width: plan.width - 2 * (WOOD + sideMargin),
-    height: plan.height - 2 * (WOOD + edge),
+    height: plan.height - 2 * WOOD - edge - PADDING,
   };
   const gap = 6;
   const pileHeight = Math.min(cardHeight * 0.9, core.height * 0.28);
-  const fieldHeight = (core.height - pileHeight) / 2 - gap;
+  const pileTop = center.y - pileHeight / 2;
+  const ownTop = pileTop + pileHeight + gap;
   const seen = (rect: Rect): Rect => {
     const { x, y } = turnPoint(centerOf(rect), plan, turn);
     const [width, height] = turn % 2 === 0 ? [rect.width, rect.height] : [rect.height, rect.width];
     return { x: x - width / 2, y: y - height / 2, width, height };
   };
-  const field = (y: number, sides: readonly Side[]): Field => {
-    const rect = seen({ ...core, y, height: fieldHeight });
+  const field = (y: number, height: number, sides: readonly Side[]): Field => {
+    const rect = seen({ ...core, y, height });
     return { rect, melds: inset(rect, PADDING), sides };
   };
 
@@ -422,9 +423,9 @@ export function outsideLayout(plan: Rect, cardWidth: number, seats: number, turn
     wide: true,
     strip,
     rim: plan,
-    ours: field(core.y + core.height - fieldHeight, sides.ours),
-    opponents: field(core.y, sides.opponents),
-    piles: seen({ ...core, y: center.y - pileHeight / 2, height: pileHeight }),
+    ours: field(ownTop, core.y + core.height - ownTop, sides.ours),
+    opponents: field(core.y, pileTop - gap - core.y, sides.opponents),
+    piles: seen({ ...core, y: pileTop, height: pileHeight }),
     pilesGap: 0,
     pills,
     hands,

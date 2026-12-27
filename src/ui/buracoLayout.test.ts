@@ -107,14 +107,16 @@ test.each(screens)('%s: em terceira pessoa, os lugares e as duas zonas giram com
       const about = `${seats} jogadores, ${turn} quartos`;
       expect(table.ours.sides, about).toEqual(seats === 4 ? [0, 2] : [0]);
       expect(table.opponents.sides, about).toEqual(seats === 2 ? [2] : [3, 1]);
+      expect(Object.keys(table.hands), about).toEqual(seats === 2 ? ['2'] : seats === 3 ? ['1', '3'] : ['1', '2', '3']);
       const all = [table.ours.rect, table.opponents.rect, table.piles];
       all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(overlap(a, b), about).toBe(false)));
       const seen = turn % 2 === 0 ? plan : {
         x: plan.x + (plan.width - plan.height) / 2, y: plan.y + (plan.height - plan.width) / 2, width: plan.height, height: plan.width,
       };
       for (const rect of all) expectInside(seen, rect, about);
-      // Cada mão fica sempre no mesmo ponto do tampo.
+      // As mãos dos outros ficam sempre no mesmo ponto do tampo.
       const still = outsideLayout(plan, size.cardWidth, seats);
+      expect(still.ours.rect.height, about).toBeGreaterThan(still.opponents.rect.height);
       for (const zone of ['ours', 'opponents'] as const) {
         const { x, y, width, height } = table[zone].rect;
         const point = turnPoint({ x: x + width / 2, y: y + height / 2 }, plan, -turn);

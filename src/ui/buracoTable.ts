@@ -1276,30 +1276,20 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     };
   }
 
-  /** Separa a mão de quem joga, que fica na frente da tela; na mesa ela aparece fechada, como as outras. */
-  private holdOwn(geometry: Geometry, hands: readonly Placement[], first: number): Placement[] {
+  /** A mão de quem joga fica só na área exclusiva, mesmo quando está escondida. */
+  private holdOwn(hands: readonly Placement[]): Placement[] {
     const { seat, handCounts } = this.view;
-    const cards = this.ownHand();
-    const own = new Set<string>([...cards, ...cards.map((_, i) => handKey(seat, i))]);
-    const mine = hands.filter(({ key }) => own.has(key));
+    const backs = new Set(Array.from({ length: handCounts[seat]! }, (_, i) => handKey(seat, i)));
+    const mine: Placement[] = [];
+    const others: Placement[] = [];
+    for (const placement of hands) {
+      const group = placement.card !== null || backs.has(placement.key) ? mine : others;
+      group.push(placement);
+    }
     // As que ainda estão sendo dadas só chegam à mão no fim.
     const dealing = mine.some(({ delay }) => delay !== undefined);
     void this.held.render(dealing ? [] : mine, this.moveMs);
-    const dealt = new Map(mine.map((placement) => [placement.key, placement]));
-    const count = handCounts[seat]!;
-    const pose = this.closedPose(geometry, 0, count);
-    const closed = Array.from({ length: count }, (_, i): Placement => {
-      const key = handKey(seat, i);
-      const { from, delay } = dealt.get(key) ?? {};
-      return {
-        key,
-        from: delay !== undefined ? from : ((this.incoming?.seat === seat ? this.incoming.keys[i - first] : undefined) ?? cards[i]),
-        card: null,
-        ...pose(i),
-        ...(delay !== undefined && { delay }),
-      };
-    });
-    return [...closed, ...hands.filter(({ key }) => !own.has(key))];
+    return others;
   }
 
   protected place(geometry: Geometry): Placement[] {
@@ -1354,17 +1344,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
             ...this.onTable(placement),
             rotation: (placement.rotation ?? 0) - 90 * this.facing,
           })),
-          ...this.holdOwn(geometry, hands, first[view.seat]!),
+          ...this.holdOwn(hands),
         ]
       : [...table, ...hands];
     this.meldButtons.slice(this.meldsShown).forEach((button) => button.remove());
     view.handCounts.forEach((count, seat) => {
       const side = this.sideOf(seat);
-      const fino = this.isFino(seat);
-      if (side > 0 && !geometry.arena) this.tag(String(count), geometry.sides[side], fino ? 'count fino' : 'count');
-      else if (this.outside) {
-        const name = this.port.seat === null ? this.name(seat) : 'Você';
-        this.tag(fino ? `Fino · ${name}` : name, this.table!.hands[0]!, fino ? 'count fino' : 'count');
+      if (side > 0 && !geometry.arena) {
+        this.tag(String(count), geometry.sides[side], this.isFino(seat) ? 'count fino' : 'count');
       }
     });
     this.lastKeys = placements.map((placement) => placement.key);
