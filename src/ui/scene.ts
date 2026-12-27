@@ -44,8 +44,8 @@ export interface Placement extends Point {
   delay?: number;
   /** target: as cartas escolhidas podem ir para cá. */
   look?: 'playable' | 'selected' | 'blocked' | 'target' | undefined;
-  /** `top`: valor e naipe lado a lado no alto, para cartas empilhadas em coluna. */
-  index?: 'top';
+  /** `top`: índice em linha; `corner`: conserva o índice no canto de uma carta simplificada. */
+  index?: 'top' | 'corner';
   /** Só o valor e o naipe, sem a arte: um sobre o outro ou, em uma carta baixa, lado a lado. */
   mini?: 'stack' | 'strip';
   /** Esmaecida, para a atenção ir às outras. */
@@ -187,6 +187,7 @@ class CardElement {
     element.dataset.look = look ?? '';
     element.classList.toggle('dim', dim);
     element.classList.toggle('index-top', corner === 'top');
+    element.classList.toggle('index-corner', corner === 'corner');
     if (mini) element.dataset.mini = mini;
     else delete element.dataset.mini;
     if (mark) element.dataset.mark = mark;

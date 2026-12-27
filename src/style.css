@@ -521,6 +521,10 @@ h1:focus { outline: none; }
 .card[data-mini] .index i { font-size: calc(var(--card-w) * 0.72); }
 .card[data-mini='strip'] .index { grid-auto-flow: column; column-gap: calc(var(--card-w) * 0.04); line-height: 1; }
 .card[data-mini='strip'] .index b, .card[data-mini='strip'] .index i { font-size: calc(var(--card-w) * 0.5); }
+/* Na mão, o valor e o naipe ficam no canto que as cartas vizinhas deixam à vista. */
+.card[data-mini='stack'].index-corner .index { inset: 4% auto auto 2%; width: 34%; line-height: 0.94; }
+.card[data-mini='stack'].index-corner .index b { font-size: calc(var(--card-w) * 0.39); letter-spacing: -0.1em; }
+.card[data-mini='stack'].index-corner .index i { font-size: calc(var(--card-w) * 0.39); }
 
 /* Um botão sobre cada jogo da mesa. */
 .meld-layer { position: absolute; inset: 0; z-index: 150; pointer-events: none; }

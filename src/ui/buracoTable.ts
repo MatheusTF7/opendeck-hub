@@ -901,7 +901,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const lying = this.arena ? isArenaWide(width, height) : isWide(width, height);
     const low = height <= VERY_LOW;
     const arenaGeometry = this.arena ? super.measure() : null;
-    const cardWidth = arenaGeometry?.cardWidth ?? Math.round(Math.min(width * 0.19, height * (lying && low ? 0.13 : 0.115), 96));
+    const preferredWidth = Math.round(Math.min(width * 0.19, height * (lying && low ? 0.13 : 0.115), 96));
+    // Uma compra grande do lixo ainda precisa deixar espaço para os jogos e as pilhas.
+    const cardWidth = arenaGeometry?.cardWidth ?? this.fitHandWidth(width, preferredWidth, height * 0.4);
     const cardHeight = cardWidth * 1.4;
     this.scene.setCardWidth(cardWidth);
     this.held.setCardWidth(cardWidth);

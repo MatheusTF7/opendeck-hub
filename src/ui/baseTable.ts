@@ -25,10 +25,10 @@ const MAX_BACKLOG = 3;
 /** Quanto dura, no máximo, a soma das pausas entre um pacote de cartas e o seguinte, em ms. */
 const DEAL_PAUSES = 1_500;
 
-/** O índice ocupa 27% da largura da carta: com este passo, ele aparece inteiro. */
-const MIN_STEP = 0.29;
+/** Passo necessário para deixar o índice ampliado à vista. */
+const MIN_STEP = 0.38;
 /** Quanto de cada fileira da mão a de baixo deixa à vista, em alturas de carta. */
-const ROW = 0.5;
+const ROW = 0.58;
 /** Quanto a carta arrastada para fora da mão fica acima do dedo, em alturas de carta. */
 const LIFT = 0.35;
 /** Folga em volta do lixo ao soltar uma carta, em larguras de carta. */
@@ -631,7 +631,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   /** Em quantas fileiras a mão deste lugar cabe com todos os índices à vista. */
   private rowsFor(count: number, width: number, cardWidth: number): number {
     if (this.handStyle === 'line') return 1;
-    const perRow = Math.floor((width - cardWidth - 20) / (cardWidth * MIN_STEP)) + 1;
+    const perRow = Math.max(Math.floor((width - cardWidth - 20) / (cardWidth * MIN_STEP)) + 1, 1);
     return Math.max(Math.ceil(count / perRow), 1);
   }
 
@@ -641,6 +641,11 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     if (this.handStyle === 'fan') return fanOf(count, width, cardWidth).height + cardWidth * 1.4 * 0.2;
     const rows = this.rowsFor(count, width, cardWidth);
     return cardWidth * 1.4 * (1.2 + (rows - 1) * ROW);
+  }
+
+  protected fitHandWidth(width: number, cardWidth: number, maxHeight: number): number {
+    while (cardWidth > 12 && this.handHeight(width, cardWidth) > maxHeight) cardWidth--;
+    return cardWidth;
   }
 
   /** A mão deste lugar na forma escolhida: em leque ou em fileiras retas. */
@@ -714,8 +719,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     const promptHeight = Math.max(this.prompt.offsetHeight + 6, height <= 480 ? 48 : 84);
     const minSurface = wide ? 92 : 128;
     const maxHand = Math.max(height - top - promptHeight - minSurface, height * 0.14);
-    let cardWidth = Math.round(Math.min(width * 0.19, height * (wide ? 0.12 : 0.115), 100));
-    while (cardWidth > 12 && this.handHeight(width, cardWidth) + 10 > maxHand) cardWidth--;
+    const preferredWidth = Math.round(Math.min(width * 0.19, height * (wide ? 0.12 : 0.115), 100));
+    const cardWidth = this.fitHandWidth(width, preferredWidth, maxHand - 10);
     const cardHeight = cardWidth * 1.4;
     const handHeight = this.handHeight(width, cardWidth) + 10;
     const arena = { x: margin, y: top, width: width - 2 * margin, height: Math.max(height - top - handHeight - promptHeight, 40) };
@@ -739,28 +744,21 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   /** A mão deste lugar embaixo, na forma escolhida; as outras, menores, em volta da mesa. */
   protected handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
-    const { width, cardWidth, sides } = geometry;
+    const { cardWidth, sides } = geometry;
     const side = this.sideOf(seat);
     const base = sides[side];
-    const own = side === 0;
-    if (geometry.arena && !own) return () => ({ ...base, rotation: 0, scale: 0 });
-    if (own && (geometry.arena || this.handStyle !== 'rows' || this.rowsFor(count, width, cardWidth) > 1)) {
-      return this.ownPose(geometry, count);
-    }
+    if (side === 0) return this.ownPose(geometry, count);
+    if (geometry.arena) return () => ({ ...base, rotation: 0, scale: 0 });
     const vertical = side === 1 || side === 3;
-    const step = own
-      ? Math.min(cardWidth * 0.9, (width - cardWidth - 24) / Math.max(count - 1, 1))
-      : // Mãos grandes não passam da largura de uma de 10, para não cobrir o que está ao lado.
-        cardWidth * Math.min(0.16, 1.44 / Math.max(count - 1, 1));
-    // O leque abre tanto quanto o de 10 cartas, por maior que seja a mão.
-    const bend = Math.min(1, 9 / Math.max(count - 1, 1));
+    // Mãos grandes não passam da largura de uma de 10, para não cobrir o que está ao lado.
+    const step = cardWidth * Math.min(0.16, 1.44 / Math.max(count - 1, 1));
     return (index) => {
       const offset = index - (count - 1) / 2;
       return {
         x: base.x + (vertical ? 0 : offset * step),
-        y: base.y + (vertical ? offset * step : 0) + (own ? (offset * bend) ** 2 * 0.5 : 0),
-        rotation: vertical ? 90 : own ? offset * bend * 1.2 : 0,
-        scale: own ? 1 : 0.5,
+        y: base.y + (vertical ? offset * step : 0),
+        rotation: vertical ? 90 : 0,
+        scale: 0.5,
       };
     };
   }
@@ -791,7 +789,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
           y: y - (dragged ? 0.1 : raise) * geometry.cardHeight,
           rotation,
           scale,
-          ...(card && { look: cardLook, tap: card }),
+          ...(card && { look: cardLook, tap: card, mini: 'stack' as const, index: 'corner' as const }),
           ...(dealt && { delay: dealt.delay }),
         };
         if (dragged?.lifted) {
