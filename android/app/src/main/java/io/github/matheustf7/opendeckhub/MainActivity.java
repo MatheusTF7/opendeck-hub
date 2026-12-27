@@ -16,7 +16,14 @@ public class MainActivity extends BridgeActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                moveTaskToBack(true);
+                getBridge().getWebView().evaluateJavascript(
+                    "window.dispatchEvent(new Event('opendeck:back', { cancelable: true }))",
+                    result -> {
+                        if (!"false".equals(result)) {
+                            moveTaskToBack(true);
+                        }
+                    }
+                );
             }
         });
     }

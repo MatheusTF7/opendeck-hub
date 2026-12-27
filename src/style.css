@@ -74,7 +74,7 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .action-notice:not([hidden]) + [role='status'] { display: none; }
 
 /* Telas do hub: início, jogos, entrar e perfil */
-:root:has(.screen) { background: var(--table-deep); }
+:root:has(.screen:not(.menu-page)) { background: var(--table-deep); }
 h1:focus { outline: none; }
 .screen {
   --panel: #163a48;
@@ -365,19 +365,23 @@ h1:focus { outline: none; }
 .card-size { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; font-weight: 650; }
 .card-size-value { color: var(--muted); font-variant-numeric: tabular-nums; }
 .card-size input { grid-column: 1 / -1; width: 100%; min-height: 36px; margin: 0; accent-color: var(--accent); }
-.card-size-settings { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .card-size-controls { display: grid; gap: 8px; }
 .card-size-preview {
   display: grid;
   place-items: center;
   width: calc(var(--preview-max-width) + 12px);
   min-height: calc(var(--preview-max-width) * 1.4 + 12px);
+  margin: 12px auto 0;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--table-deep);
 }
-.card-size-preview .card { position: relative; touch-action: auto; }
-.menu .card-size-settings { margin-bottom: 16px; }
+.card-size-sample {
+  position: relative;
+  display: block;
+  width: var(--card-w);
+  aspect-ratio: 5 / 7;
+}
 
 /* Mesa */
 .board { position: relative; isolation: isolate; height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -926,14 +930,12 @@ h1:focus { outline: none; }
 .melds span { white-space: nowrap; }
 .result .primary, .result .secondary { width: 100%; min-height: 48px; }
 .result button + button { margin-top: 10px; }
-.menu { max-height: calc(100dvh - 16px); overflow-y: auto; }
-.menu .options, .menu .row { margin-bottom: 16px; }
+.menu-extras { display: grid; gap: 12px; }
+.menu-extras:empty { display: none; }
 @media (max-height: 480px) {
-  .menu { width: min(640px, calc(100vw - 32px)); padding: 14px 18px; }
   .menu .options { grid-template-columns: repeat(3, 1fr); }
   .menu .options legend { grid-column: 1 / -1; }
 }
-.deck-settings { margin-bottom: 16px; }
 .deck-settings summary { padding-block: 10px; cursor: pointer; font-weight: 650; }
 .deck-settings .art-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 :is(.you, .deck-settings) .art-options[name='mini-back'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

@@ -8,7 +8,7 @@ import { hasReducedHand } from './cardArt';
 import { cardWidthAtSize, currentCardIndexSize, currentCardSize } from './cardSize';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
-import { currentHandStyle, fanOf } from './handLayout';
+import { currentHandStyle, layoutHand } from './handLayout';
 import { notice } from './notice';
 import { CardScene, MOVE_MS, type Placement, type Point } from './scene';
 import type { GameTable, TablePort } from './table';
@@ -33,10 +33,6 @@ const MAX_BACKLOG = 3;
 /** Quanto dura, no máximo, a soma das pausas entre um pacote de cartas e o seguinte, em ms. */
 const DEAL_PAUSES = 1_500;
 
-/** Passo necessário para deixar o índice ampliado à vista. */
-const MIN_STEP = 0.38;
-/** Quanto de cada fileira da mão a de baixo deixa à vista, em alturas de carta. */
-const ROW = 0.58;
 /** Quanto a carta arrastada para fora da mão fica acima do dedo, em alturas de carta. */
 const LIFT = 0.35;
 /** Folga em volta do lixo ao soltar uma carta, em larguras de carta. */
@@ -744,19 +740,9 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     );
   }
 
-  /** Em quantas fileiras a mão deste lugar cabe com todos os índices à vista. */
-  private rowsFor(count: number, width: number, cardWidth: number): number {
-    if (this.handStyle === 'line') return 1;
-    const perRow = Math.max(Math.floor((width - cardWidth - 20) / (cardWidth * MIN_STEP)) + 1, 1);
-    return Math.max(Math.ceil(count / perRow), 1);
-  }
-
   protected handHeight(width: number, cardWidth: number): number {
-    const count = this.ownHandSize;
-    // A folga é para a carta escolhida, que sobe.
-    if (this.handStyle === 'fan') return fanOf(count, width, cardWidth).height + cardWidth * 1.4 * 0.2;
-    const rows = this.rowsFor(count, width, cardWidth);
-    return cardWidth * 1.4 * (1.2 + (rows - 1) * ROW);
+    const count = this.concealed ? this.view.handCounts[this.view.seat]! : this.ownHandSize;
+    return layoutHand(this.handStyle, count, width, cardWidth).height;
   }
 
   protected fitHandWidth(width: number, cardWidth: number, maxHeight: number): number {
@@ -765,27 +751,12 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   /** A mão deste lugar na forma escolhida: em leque ou em fileiras retas. */
-  protected ownPose({ width, cardWidth, cardHeight, sides }: Geometry, count: number): HandPose {
+  protected ownPose({ width, cardWidth, cardHeight, sides }: Geometry, count: number, wrap = true): HandPose {
     const base = sides[0];
-    if (this.handStyle === 'fan') {
-      const { pose } = fanOf(count, width, cardWidth);
-      return (index) => {
-        const { x, y, rotation } = pose(index);
-        return { x: base.x + x, y: base.y + cardHeight / 2 + y, rotation, scale: 1 };
-      };
-    }
-    const rows = this.rowsFor(count, width, cardWidth);
-    const perRow = Math.ceil(count / rows);
+    const { pose } = layoutHand(this.handStyle, count, width, cardWidth, wrap);
     return (index) => {
-      const row = Math.floor(index / perRow);
-      const inRow = Math.min(perRow, count - row * perRow);
-      const step = Math.min(cardWidth * 0.9, (width - cardWidth - 20) / Math.max(inRow - 1, 1));
-      return {
-        x: base.x + ((index % perRow) - (inRow - 1) / 2) * step,
-        y: base.y - (rows - 1 - row) * cardHeight * ROW,
-        rotation: 0,
-        scale: 1,
-      };
+      const { x, y, rotation } = pose(index);
+      return { x: base.x + x, y: base.y + cardHeight / 2 + y, rotation, scale: 1 };
     };
   }
 

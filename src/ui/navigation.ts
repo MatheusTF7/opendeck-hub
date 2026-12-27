@@ -30,6 +30,9 @@ export class Navigation {
     private readonly draw: (screen: Screen) => Page,
   ) {
     window.addEventListener('popstate', ({ state }) => this.travelled(state as Entry | null));
+    window.addEventListener('opendeck:back', (event) => {
+      if (this.closeTableMenu()) event.preventDefault();
+    });
     // Outro link aberto nesta aba não tem o estado das nossas telas.
     window.addEventListener('hashchange', () => {
       if (history.state === null) location.reload();
@@ -89,13 +92,20 @@ export class Navigation {
     const playing = entry.screen.at === 'playing';
     if (this.leave) {
       if (playing) return;
-      if (this.leave()) return history.forward();
+      if (this.closeTableMenu() || this.leave()) return history.forward();
       this.leave = null;
     } else if (playing) {
       // Avançou para uma sala que já foi fechada: o endereço diz se dá para reabrir.
       return location.reload();
     }
     this.show(entry.screen, 'back');
+  }
+
+  private closeTableMenu(): boolean {
+    const menu = this.root.querySelector<HTMLDialogElement>('dialog.menu[open]');
+    if (!menu) return false;
+    menu.close();
+    return true;
   }
 
   private show(screen: Screen, direction: 'forward' | 'back'): void {

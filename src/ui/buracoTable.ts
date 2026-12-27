@@ -215,7 +215,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   /** No menu ficam as opções de Buraco e o botão de sair. */
   private addOptions(): void {
-    const { dialog, extras } = this.menu;
+    const { dialog, page, extras, finish } = this.menu;
     const focus = checkField('Destacar encaixes de cartas obtidas ou escolhidas', 'buraco-focus', (on) => {
       this.focusing = on;
       writeSaved(FOCUS_KEY, on ? 'on' : 'off');
@@ -244,10 +244,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       preview.field,
       counting.field,
     );
-    dialog.querySelector('h2')!.after(this.info);
-    dialog.append(
+    page.querySelector('header')!.after(this.info);
+    finish.before(
       h('button', {
-        className: 'secondary',
+        className: 'action plain',
         type: 'button',
         onclick: () => {
           dialog.close();
@@ -1487,7 +1487,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       ...geometry,
       width: Math.max(cardWidth + 20, Math.min(edgeLength * 0.7, cardWidth * 7)),
       cardWidth, cardHeight: cardWidth * 1.4, sides: [origin, origin, origin, origin],
-    }, count);
+    }, count, false);
     const rotation = SEAT_ROTATIONS[side];
     const angle = rotation * Math.PI / 180;
     const cos = Math.cos(angle);

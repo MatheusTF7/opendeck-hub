@@ -1,6 +1,7 @@
 import { cardSizeFields, deckFields } from './deckPicker';
 import { h } from './dom';
 import { chooseHandStyle, currentHandStyle, HAND_STYLES } from './handLayout';
+import { action, screen } from './shell';
 import type { DealControl } from './table';
 
 /** Uma escolha entre várias, com a explicação de cada uma. */
@@ -51,7 +52,7 @@ export function tableMenu(
 ) {
   const skip = skipDealField((on) => deal().setAlways(on));
   const fullscreen = h('button', {
-    className: 'secondary',
+    className: 'action plain',
     type: 'button',
     // No iPhone, o navegador não oferece tela cheia para páginas.
     hidden: !document.fullscreenEnabled,
@@ -65,16 +66,15 @@ export function tableMenu(
       change.catch(() => {});
     },
   });
-  const extras = h('div');
+  const extras = h('div', { className: 'menu-extras' });
   const sizes = cardSizeFields(onCardSize, onCardIndexSize);
   const decks = deckFields(['QH'], () => {
     sizes.refreshArt();
     onDeckChange();
   });
-  const dialog: HTMLDialogElement = h(
-    'dialog',
-    { className: 'result menu', ariaLabel: 'Opções da mesa' },
-    h('h2', {}, 'Opções da mesa'),
+  const finish = h('footer', {}, action('Fechar', () => dialog.close()));
+  const page = screen(
+    'menu-page', 'Opções da mesa', () => dialog.close(),
     sizes.element,
     optionsField('Suas cartas', 'hand-style', HAND_STYLES, currentHandStyle(), (id) => {
       chooseHandStyle(id);
@@ -84,15 +84,9 @@ export function tableMenu(
     extras,
     skip.field,
     fullscreen,
-    h('button', { className: 'primary', type: 'button', onclick: () => dialog.close() }, 'Fechar'),
+    finish,
   );
-  // Tocar fora também fecha.
-  dialog.addEventListener('click', (event) => {
-    if (event.target !== dialog) return;
-    const { left, right, top, bottom } = dialog.getBoundingClientRect();
-    const { clientX: x, clientY: y } = event;
-    if (x < left || x > right || y < top || y > bottom) dialog.close();
-  });
+  const dialog = h('dialog', { className: 'sheet menu', ariaLabel: 'Opções da mesa' }, page);
   const button = h(
     'button',
     {
@@ -109,7 +103,7 @@ export function tableMenu(
     },
     '☰',
   );
-  return { button, dialog, extras };
+  return { button, dialog, page, extras, finish };
 }
 
 export function leaveFullscreen(): void {

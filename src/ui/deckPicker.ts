@@ -16,7 +16,7 @@ const MINI = { id: 'mini', label: 'Mini' };
 export function cardSizeFields(onCardSize?: () => void, onIndexSize?: () => void) {
   const sample: Card = 'QH';
   const referenceWidth = 76;
-  const card = h('span', { className: 'card index-corner' });
+  const card = h('span', { className: 'card-size-sample index-corner' });
   const preview = h('div', { className: 'card-size-preview', ariaHidden: 'true' }, card);
   preview.style.setProperty('--preview-max-width', `${cardWidthAtSize(referenceWidth, CARD_SIZE.max)}px`);
 

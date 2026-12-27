@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { fanOf } from './handLayout';
+import { fanOf, layoutHand } from './handLayout';
 
 test.each([
   [320, 61],
@@ -32,4 +32,33 @@ test('o leque é simétrico e a carta do meio fica em pé', () => {
   expect(pose(5)).toMatchObject({ x: 0, rotation: 0 });
   expect(pose(0).x).toBeCloseTo(-pose(10).x);
   expect(pose(0).y).toBeGreaterThan(pose(5).y);
+});
+
+test.each(['line', 'fan'] as const)('%s só divide a mão quando falta largura', (style) => {
+  const width = 375;
+  const cardWidth = 63;
+  for (const [count, rows] of [[24, 2], [36, 3]] as const) {
+    const wide = layoutHand(style, count, 740, 42);
+    expect(wide.height).toBe(layoutHand(style, count, 740, 42, false).height);
+
+    const hand = layoutHand(style, count, width, cardWidth);
+    const perRow = Math.ceil(count / rows);
+    let previousOffset = Infinity;
+    let height = 0;
+    for (let row = 0; row < rows; row++) {
+      const start = row * perRow;
+      const single = layoutHand(style, perRow, width, cardWidth, false);
+      const offset = single.pose(0).y - hand.pose(start).y;
+      expect(offset).toBeLessThan(previousOffset);
+      previousOffset = offset;
+      height = Math.max(height, single.height + offset);
+      for (let index = 0; index < perRow; index++) {
+        const original = single.pose(index);
+        expect(hand.pose(start + index)).toMatchObject({ x: original.x, rotation: original.rotation });
+        expect(hand.pose(start + index).y).toBeCloseTo(original.y - offset);
+      }
+    }
+    expect(previousOffset).toBeCloseTo(0);
+    expect(hand.height).toBeCloseTo(height);
+  }
 });
