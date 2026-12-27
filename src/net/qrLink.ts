@@ -1,4 +1,5 @@
 import { OFFER_HASH } from './invite';
+import { addressesIn, explainFailure, LinkLog } from './linkLog';
 import type { OpenPipe, PipeEvents } from './pipe';
 import type { Connection, Room } from './room';
 import { offerTag, packAnswer, packOffer, QrSignalError, unpackAnswer, unpackOffer } from './qrSignal';
@@ -17,7 +18,7 @@ const LOST = 'Ligação perdida. Se não voltar, leia um novo QR code do anfitri
 const newPeer = () => new RTCPeerConnection({ iceServers: [] });
 
 /** Os endereços precisam ir todos no mesmo QR code, então espera o navegador listar. */
-async function describe(peer: RTCPeerConnection): Promise<string> {
+async function describe(peer: RTCPeerConnection, log: LinkLog): Promise<string> {
   const gathered = new Promise<void>((resolve) => {
     const check = () => peer.iceGatheringState === 'complete' && resolve();
     peer.addEventListener('icegatheringstatechange', check);
@@ -25,17 +26,23 @@ async function describe(peer: RTCPeerConnection): Promise<string> {
   });
   await peer.setLocalDescription();
   await gathered;
-  return peer.localDescription!.sdp;
+  const { sdp } = peer.localDescription!;
+  log.add(`endereços deste aparelho: ${addressesIn(sdp).join(', ') || 'nenhum'}`);
+  return sdp;
 }
 
 // ---- Anfitrião ----
 
 /** Um convite serve para um jogador só. */
 export interface QrInvite {
+  readonly log: LinkLog;
   /** Endereço para o QR code: a câmera comum do celular já abre o jogo. */
   url: string;
-  /** Recebe o texto do QR code do convidado; rejeita se ele não servir ou a ligação falhar. */
-  accept(answer: string): Promise<void>;
+  /**
+   * Recebe o texto do QR code do convidado; rejeita se ele não servir ou a ligação falhar.
+   * `onRead` avisa que o QR code serve e que a ligação começou: a câmera já pode fechar.
+   */
+  accept(answer: string, onRead: () => void): Promise<void>;
   /** Descarta o convite, se ninguém entrou por ele. */
   cancel(): void;
 }
@@ -48,6 +55,8 @@ export class QrHost {
 
   async invite(): Promise<QrInvite> {
     const peer = newPeer();
+    const log = new LinkLog();
+    log.watch(peer);
     const channel = peer.createDataChannel('sala');
     let joined = false;
     const cancel = () => {
@@ -56,7 +65,7 @@ export class QrHost {
     let sdp: string;
     let offer: string;
     try {
-      sdp = await describe(peer);
+      sdp = await describe(peer, log);
       offer = packOffer(sdp);
     } catch (error) {
       cancel();
@@ -65,23 +74,33 @@ export class QrHost {
     const opened = new Promise<void>((resolve) => {
       channel.onopen = () => {
         joined = true;
+        log.add('canal aberto');
         this.admit(peer, channel);
         resolve();
       };
     });
     return {
+      log,
       url: location.origin + location.pathname + OFFER_HASH + offer,
       cancel,
-      async accept(text) {
+      async accept(text, onRead) {
         const answer = unpackAnswer(text);
         if (answer.tag !== offerTag(sdp)) {
           throw new QrSignalError('Este QR code é de outro convite. Peça para ler o que está nesta tela.');
         }
+        onRead();
+        const theirs = addressesIn(answer.sdp);
+        log.add(`QR code do convidado lido: ${theirs.join(', ')}`);
         await peer.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
         let timer: ReturnType<typeof setTimeout>;
         const late = new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new Error('Não deu para ligar. Confira se estão no mesmo Wi-Fi e leiam o novo QR code.')),
+            // Os testes de rede são anotados antes: quem recebe o erro descarta a ligação.
+            () =>
+              void log.addChecks(peer).then(() => {
+                log.add('desistiu de esperar');
+                reject(new Error(explainFailure(addressesIn(sdp), theirs)));
+              }),
             CONNECT_MS,
           );
         });
@@ -146,6 +165,7 @@ function isHello(raw: string): boolean {
 // ---- Convidado ----
 
 export class QrGuest {
+  readonly log = new LinkLog();
   private readonly peer = newPeer();
   private channel: RTCDataChannel | null = null;
   private events: PipeEvents | null = null;
@@ -153,6 +173,7 @@ export class QrGuest {
 
   /** `onJoin` é chamado uma vez, quando o anfitrião aceita a resposta. */
   constructor(private readonly onJoin: () => void) {
+    this.log.watch(this.peer);
     this.peer.ondatachannel = ({ channel }) => {
       this.channel = channel;
       channel.onmessage = ({ data }) => {
@@ -174,8 +195,9 @@ export class QrGuest {
   /** O texto do QR code que o anfitrião precisa ler. */
   async answer(offer: string): Promise<string> {
     const sdp = unpackOffer(offer);
+    this.log.add(`convite lido: ${addressesIn(sdp).join(', ')}`);
     await this.peer.setRemoteDescription({ type: 'offer', sdp });
-    return packAnswer(await describe(this.peer), offerTag(sdp));
+    return packAnswer(await describe(this.peer, this.log), offerTag(sdp));
   }
 
   /** Fechar o canal do jogo não desfaz a ligação: abrir de novo a reaproveita. */

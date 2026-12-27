@@ -83,6 +83,7 @@ Dispensa o serviço de apresentação. O anfitrião toca em **Sem internet** (ou
 2. O celular dele mostra outro QR code, que o anfitrião lê na mesma tela.
 
 - Todos precisam estar na mesma rede. A internet só é usada para abrir o site pela primeira vez; depois, ele fica guardado no aparelho.
+- Se a ligação falhar, abra **Detalhes da ligação** nos dois aparelhos: mostra os endereços usados e se os testes de rede chegaram ao outro lado, com um botão para copiar.
 - Os dois precisam de câmera, e o site, de HTTPS (ou `localhost`).
 - Quedas curtas voltam sozinhas. Se alguém recarregar a página ou a ligação se perder, repita a leitura (na mesa, pelo botão de sair, que no buraco fica no menu ☰, em **Ligar de novo quem caiu**); o lugar é o mesmo. Se o anfitrião recarregar, todos se ligam de novo.
 

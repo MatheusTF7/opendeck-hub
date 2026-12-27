@@ -316,6 +316,9 @@ h1:focus { outline: none; }
 .answer section { flex: 1; display: grid; align-content: center; justify-items: center; gap: 24px; }
 .answer .qr { width: min(300px, 80vw, 60dvh); }
 .answer .status { max-width: 300px; }
+.link-details { color: var(--soft); font-size: 0.875rem; }
+.link-details summary { padding: 12px 0; cursor: pointer; }
+.link-details pre { max-height: 240px; margin: 8px 0; padding: 10px; overflow: auto; border-radius: 10px; background: var(--panel); font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
 .banner.draw { top: 50%; translate: -50% -50%; border: 0; padding: 14px 18px; border-radius: 14px; text-align: center; font-size: 1.0625rem; margin: 0; box-shadow: 0 6px 24px rgb(0 0 0 / 0.45); }
 
