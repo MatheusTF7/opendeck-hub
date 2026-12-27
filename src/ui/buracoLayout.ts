@@ -13,7 +13,7 @@ export type MeldStyle = 'compact' | 'auto' | 'columns' | 'rows';
 
 export const MELD_STYLES: readonly { id: MeldStyle; label: string; about: string }[] = [
   { id: 'compact', label: 'Reduzidas', about: 'Só o valor e o naipe de cada carta: cabe muito mais na mesa' },
-  { id: 'auto', label: 'Inteiras', about: 'Em colunas, ou em linhas quando a tela for pequena' },
+  { id: 'auto', label: 'Inteiras', about: 'Distribuição automática conforme a visão da mesa' },
   { id: 'columns', label: 'Inteiras, em colunas', about: 'Uma carta abaixo da outra' },
   { id: 'rows', label: 'Inteiras, em linhas', about: 'Uma carta ao lado da outra' },
 ];
@@ -450,6 +450,90 @@ export interface PackedMelds {
   visible: number;
   /** Centro da primeira carta de cada jogo, e a distância até a seguinte. */
   melds: (Point & { step: number })[];
+}
+
+/** Na vista de cima, a largura cria novas fileiras e a altura acompanha os jogos. */
+export function flowMelds(
+  sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle,
+): PackedMelds & { height: number } {
+  const columns = style === 'columns';
+  const mini = style === 'compact' ? 'stack' : null;
+  const scale = Math.min(mini ? 0.54 : 0.74, area.width / cardWidth);
+  const w = cardWidth * scale;
+  const h = w * 1.4;
+  const gap = 8;
+  let x = 0;
+  let y = 0;
+  let rowHeight = 0;
+  const melds = sizes.map((size) => {
+    const tail = !columns && size >= SEALED ? TAIL : 0;
+    const step = columns
+      ? w * COLUMN_STEP
+      : Math.max(0, Math.min(w * (mini ? 0.84 : 0.44), (area.width - tail - w) / Math.max(size - 1, 1)));
+    const length = (size - 1) * step;
+    const width = w + (columns ? 0 : length + tail);
+    if (x > 0 && x + width > area.width) {
+      x = 0;
+      y += rowHeight + gap;
+      rowHeight = 0;
+    }
+    const pose = { x: area.x + x + w / 2, y: area.y + y + h / 2, step };
+    x += width + gap;
+    rowHeight = Math.max(rowHeight, h + (columns ? length + FOOT : 0));
+    return pose;
+  });
+  return { scale, mini, ratio: 1.4, columns, visible: 1, melds, height: y + rowHeight };
+}
+
+export const OVERHEAD_HAND_GAP = 4;
+
+/** Mesa plana e rolável, com os jogadores ao redor e as pilhas entre as duas zonas. */
+export function overheadLayout(size: TableSize, content: TableContent): TableLayout {
+  const { width, height, cardWidth, handHeight, promptHeight = 0 } = size;
+  const sides = meldSides(content.seats);
+  const strip = 24;
+  const rimTop = 86;
+  const edge = 3;
+  const gap = 12;
+  const scale = Math.min(0.56, 38 / cardWidth);
+  const rail = content.seats === 4 ? Math.max(34, cardWidth * scale * 1.15) : 13;
+  const x = edge + rail;
+  const fieldWidth = Math.max(1, width - 2 * x);
+  const pileHeight = Math.max(56, cardWidth * 1.1);
+  const top = rimTop + strip + cardWidth * scale * 1.4 + 12;
+  const field = (y: number, height: number, sides: readonly Side[]): Field => {
+    const rect = { x, y, width: fieldWidth, height };
+    return { rect, melds: inset(rect, strip), sides };
+  };
+  const needed = (sizes: readonly number[]) => Math.max(60,
+    flowMelds(sizes, field(top, 60, []).melds, cardWidth, content.style).height + strip + PADDING);
+  const theirs = needed(content.opponents);
+  const own = needed(content.ours);
+  const spare = Math.max(0,
+    (height - top - pileHeight - handHeight - promptHeight - theirs - own - 3 * gap - OVERHEAD_HAND_GAP) / 2);
+  const opponents = field(top, theirs + spare, sides.opponents);
+  const piles = { x, y: top + opponents.rect.height + gap, width: fieldWidth, height: pileHeight };
+  const ours = field(piles.y + pileHeight + gap, own + spare, sides.ours);
+  const rim = { x: edge, y: rimTop, width: width - 2 * edge, height: ours.rect.y + ours.rect.height + gap - rimTop };
+  const hands: TableLayout['hands'] = {
+    2: { x: width / 2, y: top - cardWidth * scale * 0.7 - 7, rotation: 0, scale, spread: Math.min(width * 0.44, 170) },
+  };
+  const pills: TableLayout['pills'] = {
+    2: { x: width / 2, y: rimTop + 13, maxWidth: width * 0.45, inset: 0 },
+  };
+  if (content.seats === 4) {
+    for (const side of [1, 3] as const) {
+      const sideX = side === 1 ? width - edge - rail / 2 : edge + rail / 2;
+      const y = piles.y + pileHeight / 2;
+      const sideScale = Math.min(scale, (rail - 5) / (cardWidth * 1.4));
+      const spread = Math.min(rim.height * 0.23, 102);
+      const nameEnd = y - (spread + cardWidth * sideScale) / 2 - 6;
+      const maxWidth = Math.min(108, nameEnd - rimTop - 14);
+      hands[side] = { x: sideX, y, rotation: 90, scale: sideScale, spread };
+      pills[side] = { x: sideX, y: nameEnd - maxWidth / 2, maxWidth, inset: 0 };
+    }
+  }
+  return { wide: false, strip, rim, ours, opponents, piles, pilesGap: 0, pills, hands };
 }
 
 /** O índice ocupa 27% da largura da carta: com este passo, ele aparece inteiro. */

@@ -20,8 +20,8 @@ const DIRECTION_ARROWS =
   '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M10 29a22 22 0 0 1 36-14m-1-7 2 8-8 1M54 35a22 22 0 0 1-36 14m1 7-2-8 8-1"/></svg>';
 
-export type TableView = 'classic' | 'outside' | 'fixed' | 'arena';
-const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3D', fixed: '2.5D', arena: 'Arena' };
+export type TableView = 'classic' | 'outside' | 'fixed' | 'arena' | 'overhead';
+const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3D', fixed: '2.5D', arena: 'Arena', overhead: '2D' };
 const OTHER_HANDS_KEY = 'arena-hands';
 const TABLE_VIEW_ICON =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">' +
@@ -64,6 +64,12 @@ export interface Geometry {
   arenaHands?: { cardWidth: number; spread: number };
 }
 
+export interface HandDrop {
+  area: Rect;
+  label: string;
+  run(): void;
+}
+
 interface HandLook {
   look?: Placement['look'];
   /** Em alturas de carta, para cima. */
@@ -95,7 +101,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   private announcedTurn: { seat: Seat; key: TurnNotice['key'] } | null = null;
   protected readonly controls = h('div', { className: 'controls' });
   protected readonly dialog = h('dialog', { className: 'result' });
-  private readonly error = notice('action-notice');
+  protected readonly error = notice('action-notice');
   protected readonly prompt = h('div', { className: 'prompt' }, this.error.element, this.status, this.controls);
   private readonly arenaPlayers = h('ul', { className: 'arena-players', ariaLabel: 'Jogadores da mesa' });
   private readonly arenaSurface = h('div', { className: 'arena-surface', ariaHidden: 'true' });
@@ -163,7 +169,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     private readonly tableViews: readonly TableView[] = ['classic', 'arena'],
   ) {
     const saved = readSaved('table-view');
-    this.tableView = this.tableViews.find((view) => view === saved) ?? 'classic';
+    this.tableView = this.tableViews.find((view) => view === saved) ?? this.tableViews[0]!;
     this.scene = this.createScene();
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
     const menu = (this.menu = tableMenu(
@@ -219,6 +225,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       (id) => id === REVEAL_HAND ? this.revealHand() : this.tap(id),
       (id, at) => this.drag(id, at),
       (dropped) => this.release(dropped),
+      () => this.board.getBoundingClientRect(),
     );
     this.scenes.push(scene);
     return scene;
@@ -432,6 +439,14 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return this.arena;
   }
 
+  protected get arenaPromptHeight(): number {
+    return Math.max(this.prompt.offsetHeight + 6, this.board.clientHeight <= 480 ? 48 : 84);
+  }
+
+  protected releaseWithGeometry(dropped: boolean): void {
+    if (this.geometry) this.releaseSource(dropped, this.geometry);
+  }
+
   protected get canShowOtherHands(): boolean {
     return this.arena;
   }
@@ -567,6 +582,12 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   /** Uma carta da mão foi solta sobre o lixo. */
   protected drop(_card: Card): void {}
 
+  protected canDragToTable(_card: Card): boolean { return false; }
+  protected tableDrop(_card: Card, _at: Point): HandDrop | null { return null; }
+  protected dragGroup(_card: Card): readonly Card[] { return []; }
+  protected dragSource(_id: string, _at: Point): void {}
+  protected releaseSource(_dropped: boolean, _geometry: Geometry): void {}
+
   protected outsideHand({ width, height, cardWidth }: Geometry, at: Point): boolean {
     return at.y < height - this.handHeight(width, cardWidth) - 16;
   }
@@ -585,12 +606,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   private drawDropMark(geometry: Geometry): void {
-    const area = this.dragging && this.activeDropArea(geometry);
+    const target = this.dragging?.lifted ? this.tableDrop(this.dragging.card, this.dragging.at) : null;
+    const area = target?.area ?? (this.dragging && this.activeDropArea(geometry));
     this.dropMark.hidden = !area;
     if (!area) return;
-    const over = this.overDrop(area, geometry);
+    const over = target !== null || this.overDrop(area, geometry);
     this.dropMark.classList.toggle('over', over);
-    this.dropMark.firstElementChild!.textContent = over ? 'Solte para descartar' : 'Descartar aqui';
+    this.dropMark.firstElementChild!.textContent = target?.label ?? (over ? 'Solte para descartar' : 'Descartar aqui');
     Object.assign(this.dropMark.style, {
       translate: `${area.x}px ${area.y}px`,
       width: `${area.width}px`,
@@ -605,7 +627,16 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   private release(dropped: boolean): void {
     const { dragging, geometry } = this;
-    if (!dragging) return;
+    if (!dragging) {
+      if (geometry) this.releaseSource(dropped, geometry);
+      return;
+    }
+    const target = dropped && dragging.lifted && this.tableDrop(dragging.card, dragging.at);
+    if (target) {
+      this.dropMark.hidden = true;
+      target.run();
+      return;
+    }
     const area = geometry && this.activeDropArea(geometry);
     if (!dropped || !area || !this.overDrop(area, geometry)) return this.returnToHand();
     // A carta espera onde foi solta: a resposta a leva para o lixo ou, se recusada, para a mão.
@@ -617,11 +648,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     if (!this.sortable) return;
     const hand = this.ownHand();
     const card = id as Card;
-    if (this.busy || this.concealed || !this.geometry || !hand.includes(card)) {
+    if (this.busy || this.awaiting || this.concealed || !this.geometry) {
       if (this.dragging) this.returnToHand();
       return;
     }
-    const lifted = this.outsideHand(this.geometry, at) && this.activeDropArea(this.geometry) !== null;
+    if (!hand.includes(card)) return this.dragSource(id, at);
+    const lifted = this.outsideHand(this.geometry, at)
+      && (this.activeDropArea(this.geometry) !== null || this.canDragToTable(card));
     if (lifted) {
       this.dragging = { card, at, lifted };
       void this.layout(60);
@@ -808,7 +841,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     const backWidth = this.showOtherHands ? Math.min(cardWidthAtSize(Math.min(24, height * 0.045), size), playerWidth / 3) : 0;
     const backHeight = backWidth * 1.4;
     const top = belowPlayers + 8 + (backWidth > 0 ? backHeight + 6 : 0);
-    const promptHeight = Math.max(this.prompt.offsetHeight + 6, height <= 480 ? 48 : 84);
+    const promptHeight = this.arenaPromptHeight;
     const minSurface = wide ? 92 : 128;
     const maxHand = Math.max(height - top - promptHeight - minSurface, height * 0.14);
     const preferredWidth = cardWidthAtSize(Math.min(width * 0.19, height * (wide ? 0.12 : 0.115), 100), size);
@@ -868,7 +901,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected hands(geometry: Geometry, { look, origin }: HandOptions): Placement[] {
     const hand = this.ownHand();
     const placements: Placement[] = [];
-    let lifted: Placement | null = null;
+    const lifted: Placement[] = [];
+    const group = this.dragging?.lifted ? this.dragGroup(this.dragging.card) : [];
     this.view.handCounts.forEach((total, seat) => {
       const own = seat === this.view.seat;
       const count = own && !this.concealed ? hand.length : total;
@@ -879,7 +913,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
         const key = handKey(seat, i);
         const dealt = this.deal?.get(key);
         const { look: cardLook, raise = 0 } = card ? look(card) : {};
-        const dragged = card !== null && card === this.dragging?.card ? this.dragging : null;
+        const groupIndex = card === null ? -1 : group.indexOf(card);
+        const dragged = card !== null && (card === this.dragging?.card || groupIndex !== -1) ? this.dragging : null;
         const placement: Placement = {
           key: card ?? key,
           from: dealt
@@ -896,13 +931,18 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
           ...(dealt && { delay: dealt.delay }),
         };
         if (dragged?.lifted) {
-          lifted = { ...placement, y: dragged.at.y - LIFT * geometry.cardHeight, rotation: 0 };
+          lifted.push({
+            ...placement,
+            x: dragged.at.x + (groupIndex < 0 ? 0 : groupIndex * geometry.cardWidth * 0.26),
+            y: dragged.at.y - LIFT * geometry.cardHeight,
+            rotation: 0,
+          });
         } else placements.push(placement);
       }
       if (own && !this.concealed) this.shown = { seat, cards: [...hand] };
     });
     // Fora da mão, a carta passa por cima de todas.
-    return lifted ? [...placements, lifted] : placements;
+    return [...placements, ...lifted];
   }
 
   protected pause(ms: number): Promise<void> {

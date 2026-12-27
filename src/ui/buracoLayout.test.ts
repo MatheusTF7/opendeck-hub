@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  FOOT, layPiles, cameraOver, outsideLayout, packMelds, tableLayout, tablePlan, TAIL, TILT, turnPoint, type MeldStyle, type Rect, type TableLayout,
+  FOOT, layPiles, cameraOver, flowMelds, overheadLayout, outsideLayout, packMelds, tableLayout, tablePlan, TAIL, TILT, turnPoint, type MeldStyle, type Rect, type TableLayout,
 } from './buracoLayout';
 
 const expectInside = (area: Rect, { x, y, width, height }: Rect, about: string) => {
@@ -24,6 +24,43 @@ const screens = [
 
 /** Tudo o que não pode se cobrir: as duas zonas de jogos, monte e lixo. */
 const parts = ({ ours, opponents, piles }: TableLayout) => [ours.melds, opponents.melds, piles];
+
+test.each(screens)('%s: a vista 2D cresce sem reduzir nem trocar o formato dos jogos', (_, size) => {
+  const first = [7, 5];
+  const many = [...first, 14, 11, 7, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+  for (const style of styles) {
+    const content = { seats: 4, ours: first, opponents: [5], style };
+    const initial = overheadLayout(size, content);
+    const grown = overheadLayout(size, { ...content, ours: many });
+    expect(initial.rim!.x).toBeLessThan(6);
+    for (const side of [1, 3] as const) {
+      const name = initial.pills[side]!;
+      const hand = initial.hands[side]!;
+      expect(name.y - name.maxWidth / 2).toBeGreaterThanOrEqual(initial.rim!.y);
+      expect(name.y + name.maxWidth / 2).toBeLessThan(hand.y - (hand.spread + size.cardWidth * hand.scale) / 2);
+    }
+    expect(grown.rim!.height, style).toBeGreaterThan(initial.rim!.height);
+    expect(overlap(grown.opponents.rect, grown.piles), style).toBe(false);
+    expect(overlap(grown.ours.rect, grown.piles), style).toBe(false);
+    const previous = flowMelds(first, initial.ours.melds, size.cardWidth, style);
+    const packed = flowMelds(many, grown.ours.melds, size.cardWidth, style);
+    expect(packed.scale, style).toBe(previous.scale);
+    expect(packed.columns, style).toBe(style === 'columns');
+    expect(packed.mini, style).toBe(style === 'compact' ? 'stack' : null);
+    expect(packed.melds.slice(0, first.length).map(({ x, step }) => ({ x, step })))
+      .toEqual(previous.melds.map(({ x, step }) => ({ x, step })));
+    const width = size.cardWidth * packed.scale;
+    const height = width * packed.ratio;
+    packed.melds.forEach(({ x, y, step }, i) => {
+      const length = (many[i]! - 1) * step;
+      expectInside(grown.ours.melds, {
+        x: x - width / 2, y: y - height / 2,
+        width: width + (packed.columns ? 0 : length),
+        height: height + (packed.columns ? length + FOOT : 0),
+      }, style);
+    });
+  }
+});
 
 function expectMelds(sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle, about: string): void {
   const { scale, columns, melds, ratio } = packMelds(sizes, area, cardWidth, style);

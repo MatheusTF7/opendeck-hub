@@ -37,6 +37,8 @@ export interface Placement extends Point {
    * É assim que uma carta do baralho vira carta da mão, e o verso vira frente.
    */
   from?: string | undefined;
+  /** Posição de partida quando a carta veio de outra camada ou ainda não estava desenhada. */
+  enter?: (Point & { scale: number }) | undefined;
   /** null = virada para baixo. */
   card: Card | null;
   rotation?: number;
@@ -44,6 +46,8 @@ export interface Placement extends Point {
   delay?: number;
   /** target: as cartas escolhidas podem ir para cá. */
   look?: 'playable' | 'selected' | 'blocked' | 'target' | undefined;
+  /** Ordem em que a carta foi selecionada na mão. */
+  selectionOrder?: number;
   /** `top`: índice em linha; `corner`: índice no canto da carta da mão, inclusive no modo reduzido. */
   index?: 'top' | 'corner';
   /** Só o valor e o naipe, sem a arte: um sobre o outro ou, em uma carta baixa, lado a lado. */
@@ -58,6 +62,39 @@ export interface Placement extends Point {
 
 /** Quanto o dedo anda, em px, até o toque virar arraste. */
 const DRAG_START = 8;
+
+/** Acompanha um gesto até soltar ou cancelar, sem confundir toque com arraste. */
+export function trackDrag(
+  event: PointerEvent,
+  origin: () => DOMRect,
+  moveAt: (at: Point) => void,
+  release: (dropped: boolean) => void,
+  signal?: AbortSignal,
+): void {
+  if (!event.isPrimary || event.button !== 0) return;
+  const { clientX, clientY, pointerId } = event;
+  const gesture = new AbortController();
+  let dragged = false;
+  const stop = () => gesture.abort();
+  signal?.addEventListener('abort', stop, { once: true, signal: gesture.signal });
+  const move = (next: PointerEvent) => {
+    if (next.pointerId !== pointerId) return;
+    dragged ||= Math.hypot(next.clientX - clientX, next.clientY - clientY) > DRAG_START;
+    if (dragged) {
+      const { left, top } = origin();
+      moveAt({ x: next.clientX - left, y: next.clientY - top });
+    }
+  };
+  const end = (next: PointerEvent) => {
+    if (next.pointerId !== pointerId) return;
+    stop();
+    if (dragged) release(next.type === 'pointerup');
+  };
+  const options = { signal: gesture.signal };
+  window.addEventListener('pointermove', move, options);
+  window.addEventListener('pointerup', end, options);
+  window.addEventListener('pointercancel', end, options);
+}
 
 export const MOVE_MS = 320;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -78,6 +115,7 @@ export class CardScene {
     onTap: (id: string) => void,
     onDrag: (id: string, at: Point) => void,
     onRelease: (dropped: boolean) => void,
+    origin: () => DOMRect = () => this.element.getBoundingClientRect(),
   ) {
     const idOf = (event: Event) =>
       (event.target as Element).closest<HTMLElement>('[data-tap]')?.dataset.tap;
@@ -88,26 +126,14 @@ export class CardScene {
       dragged = false;
     });
     this.element.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary) return;
       const id = idOf(event);
       dragged = false;
-      if (!id || !event.isPrimary) return;
-      const { clientX: startX, clientY: startY } = event;
-      const { left, top } = this.element.getBoundingClientRect();
-      const move = (next: PointerEvent) => {
-        if (next.pointerId !== event.pointerId) return;
-        dragged ||= Math.hypot(next.clientX - startX, next.clientY - startY) > DRAG_START;
-        if (dragged) onDrag(id, { x: next.clientX - left, y: next.clientY - top });
-      };
-      const end = (next: PointerEvent) => {
-        if (next.pointerId !== event.pointerId) return;
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', end);
-        window.removeEventListener('pointercancel', end);
-        if (dragged) onRelease(next.type === 'pointerup');
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', end);
-      window.addEventListener('pointercancel', end);
+      if (!id) return;
+      trackDrag(event, origin, (at) => {
+        dragged = true;
+        onDrag(id, at);
+      }, onRelease);
     });
   }
 
@@ -139,6 +165,7 @@ export class CardScene {
     }
 
     let longest = 0;
+    const entering: { card: CardElement; placement: Placement; index: number; delay: number }[] = [];
     placements.forEach((placement, index) => {
       const delay = (placement.delay ?? 0) * motion;
       longest = Math.max(longest, delay);
@@ -147,9 +174,18 @@ export class CardScene {
         card = new CardElement();
         this.cards.set(placement.key, card);
         this.element.append(card.element);
+        if (placement.enter && duration > 0) {
+          card.place({ ...placement, ...placement.enter }, index, 0, 0);
+          entering.push({ card, placement, index, delay });
+          return;
+        }
       }
       card.place(placement, index, duration, delay);
     });
+    if (entering.length > 0) {
+      entering[0]!.card.element.getBoundingClientRect();
+      for (const entry of entering) entry.card.place(entry.placement, entry.index, duration, entry.delay);
+    }
     await wait(longest + duration);
   }
 
@@ -193,6 +229,13 @@ class CardElement {
     element.style.zIndex = String(index);
     element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${rotation}deg) scale(${scale})`;
     element.dataset.look = look ?? '';
+    if (placement.selectionOrder !== undefined) {
+      element.dataset.selectionOrder = String(placement.selectionOrder);
+      element.setAttribute('aria-description', `Seleção número ${placement.selectionOrder}`);
+    } else {
+      delete element.dataset.selectionOrder;
+      element.removeAttribute('aria-description');
+    }
     element.classList.toggle('index-top', corner === 'top');
     element.classList.toggle('index-corner', corner === 'corner');
     if (mini) element.dataset.mini = mini;

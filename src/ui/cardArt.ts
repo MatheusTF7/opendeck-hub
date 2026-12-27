@@ -28,6 +28,8 @@ export const backs: readonly ArtOption[] = [
   { id: 'back-black-large', label: 'Preto', credit: REVK },
   { id: 'back-red-custom', label: 'Xadrez vermelho', credit: UNKNOWN },
   { id: 'back-blue-custom', label: 'Xadrez azul', credit: UNKNOWN },
+  { id: 'verso-listrado-azul', label: 'Listrado azul', credit: 'OpenDeck Hub' },
+  { id: 'verso-listrado-vermelho', label: 'Listrado vermelho', credit: 'OpenDeck Hub' },
 ];
 export const miniBacks: readonly ArtOption[] = [
   { id: 'back-neutral-blue', label: 'Azul neutro (v1)', credit: 'OpenDeck Hub' },
