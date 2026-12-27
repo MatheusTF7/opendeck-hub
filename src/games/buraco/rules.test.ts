@@ -379,6 +379,19 @@ describe('buraco de 15 cartas, sem mortos', () => {
     }
   });
 
+  test('levanta um só jogo da tentativa e pode descartar sem penalidade após levantar o último', () => {
+    const state = play('4S 5S 6S KS KH KD 7C 8C', buried());
+    act(state, 1, meld('4S 5S 6S'));
+    act(state, 1, meld('KS KH KD'));
+    expect(() => act(state, 2, { type: 'pickUp', meld: 0 })).toThrow('vez');
+    expect(act(state, 1, { type: 'pickUp', meld: 0 })).toMatchObject([{ type: 'pickedUp', cards: cards('4S 5S 6S') }]);
+    expect(state.melds[1]).toEqual([laid('KS KH KD')]);
+    expect(state.hands[1]).not.toContain('KS');
+    act(state, 1, { type: 'pickUp', meld: 0 });
+    act(state, 1, { type: 'discard', card: '7C' });
+    expect(state.opening[1]).toBe(100);
+  });
+
   test('levantar permite trocar o 2 de um jogo fraco para um par de ases', () => {
     const state = play('4S 5S 2H AS AH KS KH KD QS QH QD 7C', buried());
     act(state, 1, meld('4S 5S 2H'));
@@ -471,6 +484,19 @@ describe('buraco de 15 cartas, sem mortos', () => {
     act(state, 1, { type: 'pickUp' });
     expect(state).toMatchObject({ phase: 'draw', pile: cards('3S AD'), opening: [100, 100] });
     expect(state.hands[1]).toEqual(cards('AS AH 4C'));
+  });
+
+  test('levantar o jogo que usou o topo fechado restaura a compra e todo o descarte', () => {
+    const state = play('AS AH KS KH KD 4C', { ...buried(), phase: 'draw', pile: cards('3S AD') }, { closedPile: true });
+    act(state, 1, { type: 'take', cards: cards('AS AH') });
+    act(state, 1, meld('KS KH KD'));
+    expect(buraco.viewFor(state, 1).liftRestoresPile).toBe(0);
+    act(state, 1, { type: 'pickUp', meld: 1 });
+    expect(state.phase).toBe('play');
+    expect(state.melds[1]).toHaveLength(1);
+    act(state, 1, { type: 'pickUp', meld: 0 });
+    expect(state).toMatchObject({ phase: 'draw', pile: cards('3S AD'), melds: [[], []], opening: [100, 100] });
+    expect(state.hands[1]).toEqual(cards('AS AH KS KH KD 4C'));
   });
 
   test('anuncia quem termina a vez de fino', () => {

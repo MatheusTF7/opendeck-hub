@@ -22,6 +22,7 @@ export interface Inspected {
   teamName(team: Team): string;
   /** Um aviso para quem está distraído olhando a mesa. */
   notice: string;
+  lift(team: Team, meld: number): { label: string; run(): void } | null;
 }
 
 type Subject = { team: Team; meld: number } | 'pile';
@@ -41,7 +42,7 @@ export function meldName(meld: LaidMeld): string {
   return `${rankOf(faces[0]!)} a ${rankOf(faces.at(-1)!)} de ${SUIT_NAME[suitOf(faces[0]!)]}`;
 }
 
-/** Abre um jogo da mesa, ou o lixo, para ver carta por carta. Olhar nunca faz uma jogada. */
+/** Abre um jogo da mesa, ou o lixo, para ver carta por carta. */
 export class BuracoInspector {
   readonly dialog = h('dialog', { className: 'inspect', ariaLabel: 'Jogos da mesa' });
   private subject: Subject | null = null;
@@ -75,6 +76,7 @@ export class BuracoInspector {
     if (subject === null) return;
     const meld = subject === 'pile' ? null : table.view.melds[subject.team]?.[subject.meld];
     if (meld === undefined) return this.close();
+    const lift = subject === 'pile' ? null : table.lift(subject.team, subject.meld);
     const [title, about, body] =
       subject === 'pile' || meld === null
         ? ['Pilha de descarte', this.pileAbout(table.view), this.pile(table.view)]
@@ -90,7 +92,9 @@ export class BuracoInspector {
         h('button', { className: 'secondary', type: 'button', onclick: () => this.close() }, 'Fechar'),
       ),
       ...(table.notice ? [h('p', { className: 'inspect-notice', role: 'status' }, table.notice)] : []),
-      h('div', { className: 'inspect-body' }, ...body, this.index(table)),
+      h('div', { className: 'inspect-body' },
+        ...(lift ? [h('button', { className: 'secondary', type: 'button', onclick: lift.run }, lift.label)] : []),
+        ...body, this.index(table)),
     );
     this.dialog.querySelector('.inspect-body')!.scrollTop = scrolled;
     if (focused) this.dialog.querySelector<HTMLElement>(`[data-go="${focused}"]`)?.focus();
