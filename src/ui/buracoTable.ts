@@ -16,7 +16,7 @@ import {
   type TeamResult,
 } from '../games/buraco/rules';
 import { readSaved, writeSaved } from '../net/storage';
-import { BaseTable, handKey, type Geometry, type HandPose } from './baseTable';
+import { BaseTable, handKey, type Geometry, type HandPose, type TableView } from './baseTable';
 import { arenaBuraco, arenaBuracoPiles, arenaSlots, isArenaWide } from './arenaLayout';
 import { BuracoInspector, meldName } from './buracoInspector';
 import {
@@ -61,11 +61,6 @@ const mortoKey = (morto: number, index: number) => `morto-${morto}-${index}`;
 const points = (value: number) => String(value).replace('-', '−');
 /** Se escolher uma carta destaca os jogos em que ela entra. Só vale neste aparelho. */
 const FOCUS_KEY = 'buraco-focus';
-/** A mesa com alguém sentado na frente, vista de longe. */
-const OUTSIDE_ICON =
-  '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">' +
-  '<path d="M7 9h10l4 9H3z" stroke-linejoin="round"/><circle cx="12" cy="4.5" r="2"/></svg>';
-
 const turnIcon = (mirrored: boolean) =>
   `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${mirrored ? ' style="scale: -1 1"' : ''}>` +
   '<path d="M4 9c2-3 5-4.5 8.5-4.5A8 8 0 1 1 5 16M4 4v5h5"/></svg>';
@@ -117,8 +112,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private meldsShown = 0;
   private meldStyle = currentMeldStyle();
   private focusing = readSaved(FOCUS_KEY) !== 'off';
-  /** Em terceira pessoa. */
-  private outside = false;
   private angle = { yaw: 0, tilt: TILT.start };
   /** Para que lado as cartas estão viradas, em quartos de volta da mesa. */
   private facing = 0;
@@ -133,7 +126,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.turnButton('Girar a mesa para a esquerda', -1),
     this.turnButton('Girar a mesa para a direita', 1),
   );
-  private readonly outsideButton = h('button', { className: 'exit table-camera', type: 'button', onclick: () => this.toggleOutside() });
   private readonly inspector = new BuracoInspector(() => ({
     view: this.view,
     hand: this.concealed ? [] : this.ownHand(),
@@ -146,7 +138,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private melded = new Set<Card>();
 
   constructor(root: HTMLElement, port: TablePort<BuracoEvent, BuracoView, BuracoAction>) {
-    super(root, port);
+    super(root, port, ['classic', 'outside', 'arena']);
     this.board.classList.add('buraco');
     this.scene.element.before(this.world);
     this.under.append(...this.zones.map(({ element }) => element), ...this.plates);
@@ -156,9 +148,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.held.element.classList.add('held');
     this.world.after(this.held.element, this.turnButtons);
     this.listenTurns();
-    this.outsideButton.innerHTML = OUTSIDE_ICON;
-    this.outsideButton.ariaLabel = this.outsideButton.title = 'Ver a mesa em 3ª pessoa';
-    this.menu.button.before(this.outsideButton);
     this.menu.button.classList.add('last');
     this.addOptions();
     this.board.append(this.inspector.dialog);
@@ -166,7 +155,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.start();
   }
 
-  /** No menu, o que só esta mesa tem. "Sair" vai para lá: o canto fica para a visão de fora. */
+  /** No menu ficam as opções de Buraco e o botão de sair. */
   private addOptions(): void {
     const { dialog, extras } = this.menu;
     const focus = checkField('Destacar onde a carta escolhida entra', 'buraco-focus', (on) => {
@@ -529,33 +518,22 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return layMeld([...cards, ...chosen], meldRules(this.view)) !== null;
   }
 
-  private toggleOutside(): void {
-    this.outside = !this.outside;
-    this.resetCamera();
-    // Só entrar e sair desliza: ao girar, cada quadro já tem a posição certa.
-    this.board.classList.add('moving');
-    clearTimeout(this.moving);
-    this.moving = setTimeout(() => this.board.classList.remove('moving'), 550);
-    if (this.busy) void this.layout(500);
-    else {
-      this.drawTable();
-      this.drawPrompt();
-      void this.layout(500);
-    }
+  private get outside(): boolean {
+    return this.tableView === 'outside';
   }
 
-  protected override tableViewChanged(): void {
-    if (!this.outside) return;
-    this.outside = false;
-    this.resetCamera();
-    this.board.classList.remove('moving', 'turning');
-  }
-
-  private resetCamera(): void {
-    this.outsideButton.ariaPressed = String(this.outside);
+  protected override tableViewChanged(previous: TableView): number {
+    if (!this.outside && previous !== 'outside') return 0;
     cancelAnimationFrame(this.spin);
+    clearTimeout(this.moving);
+    this.turning = false;
+    this.board.classList.remove('moving', 'turning');
     this.angle = { yaw: 0, tilt: TILT.start };
     this.facing = 0;
+    if (!this.outside || reducedMotion.matches) return 0;
+    this.board.classList.add('moving');
+    this.moving = setTimeout(() => this.board.classList.remove('moving'), 550);
+    return 500;
   }
 
   // ---- Terceira pessoa ----
@@ -597,7 +575,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       window.addEventListener('pointercancel', end);
     });
     this.board.addEventListener('click', (event) => {
-      if (this.turning) event.stopPropagation();
+      const target = event.target as Element;
+      if (this.turning && (target === this.board || this.world.contains(target))) event.stopPropagation();
     }, true);
   }
 

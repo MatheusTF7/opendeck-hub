@@ -13,6 +13,12 @@ import { leaveFullscreen, tableMenu } from './tableMenu';
 
 export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
 
+export type TableView = 'classic' | 'outside' | 'arena';
+const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3ª pessoa', arena: 'Arena' };
+const TABLE_VIEW_ICON =
+  '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">' +
+  '<path d="M7 9h10l4 9H3z" stroke-linejoin="round"/><circle cx="12" cy="4.5" r="2"/></svg>';
+
 /** Com mais atualizações que isto na fila, a mesa pula para o estado atual em vez de animar tudo. */
 const MAX_BACKLOG = 3;
 
@@ -77,13 +83,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   private readonly arenaPlayers = h('ul', { className: 'arena-players', ariaLabel: 'Jogadores da mesa' });
   private readonly arenaSurface = h('div', { className: 'arena-surface', ariaHidden: 'true' });
   private readonly arenaSlotLayer = h('div', { className: 'arena-slots' });
-  protected arena = readSaved('table-view') === 'arena';
-  private readonly arenaButton = h('button', {
+  protected tableView: TableView;
+  private readonly viewLabel = h('span');
+  private readonly viewButton = h('button', {
     className: 'table-view',
     type: 'button',
-    ariaLabel: 'Mesa Arena',
-    onclick: () => this.toggleArena(),
-  }, h('span', { className: 'table-view-icon', ariaHidden: 'true' }), h('span', {}, 'Arena'));
+    onclick: () => this.cycleTableView(),
+  }, h('span', { className: 'table-view-icon', ariaHidden: 'true', innerHTML: TABLE_VIEW_ICON }), this.viewLabel);
   /** Nomes dos lados 1, 2 e 3. */
   protected readonly plates = [1, 2, 3].map((side) => h('div', { className: `plate side-${side}` }));
   protected readonly board: HTMLElement;
@@ -131,7 +137,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected constructor(
     root: HTMLElement,
     protected port: TablePort<Event, View, Action>,
+    private readonly tableViews: readonly TableView[] = ['classic', 'arena'],
   ) {
+    const saved = readSaved('table-view');
+    this.tableView = this.tableViews.find((view) => view === saved) ?? 'classic';
     this.scene = this.createScene();
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
     const menu = (this.menu = tableMenu(
@@ -144,7 +153,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.board = h(
       'div',
       { className: 'board' },
-      h('header', {}, this.scoreBar, this.arenaButton, menu.button, exit),
+      h('header', {}, this.scoreBar, this.viewButton, menu.button, exit),
       this.info,
       this.arenaPlayers,
       this.arenaSurface,
@@ -159,7 +168,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     // Esc não pode fechar o resultado: sem ele não há como seguir.
     this.dialog.addEventListener('cancel', (event) => event.preventDefault());
     this.view = port.viewFor(port.seat ?? 0);
-    this.showArena();
+    this.showTableView();
     root.replaceChildren(this.board);
   }
 
@@ -327,23 +336,38 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.controls.replaceChildren();
   }
 
-  private toggleArena(): void {
-    this.arena = !this.arena;
-    writeSaved('table-view', this.arena ? 'arena' : 'classic');
+  protected get arena(): boolean {
+    return this.tableView === 'arena';
+  }
+
+  private get nextTableView(): TableView {
+    const current = this.tableViews.indexOf(this.tableView);
+    return this.tableViews[(current + 1) % this.tableViews.length]!;
+  }
+
+  private cycleTableView(): void {
+    const previous = this.tableView;
+    this.tableView = this.nextTableView;
+    writeSaved('table-view', this.tableView);
     this.dragging = null;
-    this.showArena();
-    this.tableViewChanged();
+    this.showTableView();
     this.drawArenaPlayers();
-    void this.layout(0);
+    void this.layout(this.tableViewChanged(previous));
   }
 
-  private showArena(): void {
+  private showTableView(): void {
     this.board.classList.toggle('arena', this.arena);
-    this.arenaButton.ariaPressed = String(this.arena);
-    this.arenaButton.title = this.arena ? 'Voltar à mesa clássica' : 'Ver a mesa Arena';
+    const current = TABLE_VIEW_LABELS[this.tableView];
+    const next = TABLE_VIEW_LABELS[this.nextTableView];
+    this.viewLabel.textContent = current;
+    this.viewButton.ariaLabel = `Visualização da mesa: ${current}. Próxima: ${next}`;
+    this.viewButton.title = `Mudar visualização para ${next}`;
   }
 
-  protected tableViewChanged(): void {}
+  /** Duração do movimento de cartas ao trocar de visualização. */
+  protected tableViewChanged(_previous: TableView): number {
+    return 0;
+  }
 
   protected arenaTeam(_seat: Seat): number | undefined {
     return undefined;

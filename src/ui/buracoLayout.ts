@@ -102,8 +102,6 @@ const LOW = 650;
 export const VERY_LOW = 480;
 /** O botão em cada canto de cima, deitado (ver style.css). */
 const CORNER = 52;
-/** No canto direito ficam o seletor da mesa e o menu. */
-const RIGHT_CORNER = 102;
 
 export const isWide = (width: number, height: number) => width >= 600 && width > height;
 
@@ -170,7 +168,7 @@ function wide(
     const middle = Math.min(inner.width * 0.38, 420);
     const piles = { ...pileRow, x: width / 2 - middle / 2, width: middle };
     const pillX = piles.x + middle + 8;
-    sit(2, pillX, y, width - MARGIN - RIGHT_CORNER - pillX);
+    sit(2, pillX, y, width - MARGIN - CORNER - pillX);
     return {
       ...base,
       ours: field({ x: inner.x, width: half }, 0),
@@ -183,7 +181,7 @@ function wide(
   // Com três, cada um tem os próprios jogos: os lados são iguais. Em duplas, os adversários dividem os deles.
   const [left, center, right] = thirds(inner, pair ? 0.27 : 1 / 3);
   sit(3, left.x + CORNER, y, left.width - CORNER - 4);
-  sit(1, right.x + 8, y, right.width - RIGHT_CORNER - 8);
+  sit(1, right.x + 8, y, right.width - CORNER - 8);
   const pilesGap = pair ? Math.min(center.width * 0.34, 170) : 0;
   if (pair) sit(2, center.x + center.width / 2 - pilesGap / 2, MARGIN + strip / 2, pilesGap);
   return {
