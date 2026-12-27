@@ -832,7 +832,8 @@ h1:focus { outline: none; }
 .counted-row { display: flex; gap: 6px; padding: 3px; overflow-x: auto; pointer-events: auto; }
 .counted-group { flex: none; display: grid; justify-items: center; gap: 2px; padding: 3px 5px; border: 1px solid var(--line); border-radius: 6px; }
 .counted-group .faces { --card-w: clamp(18px, 5dvh, 29px); flex-wrap: nowrap; gap: 2px; opacity: 0.65; }
-.counted-group .secondary { min-height: 36px; padding: 2px 6px; font-size: 0.75rem; }
+.counted-actions { display: flex; gap: 4px; }
+.counted-actions button { min-height: 36px; padding: 2px 6px; font-size: 0.75rem; }
 .buraco .controls:has(.count-meld) { flex-wrap: wrap; }
 .buraco-announcement { position: absolute; z-index: 221; top: 50%; translate: -50% -50%; max-width: calc(100% - 24px); padding: 12px 20px; text-align: center; overflow-wrap: anywhere; font-size: clamp(1.125rem, 3vw, 1.5rem); font-weight: 750; box-shadow: 0 6px 24px rgb(0 0 0 / 0.45); pointer-events: none; }
 .inspect nav { display: grid; gap: 12px; margin-top: 14px; }

@@ -99,7 +99,7 @@ function createZone() {
 export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction> {
   private picked: Card[] = [];
   private readonly separatedBySeat = new Map<Seat, LaidMeld[]>();
-  private countingRound = 0;
+  private separatedRound = 0;
   private byRank = false;
   /** Quem está agindo na animação: as cartas novas da mesa saem da mão dele. */
   private source: Seat | null = null;
@@ -217,7 +217,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       this.drawPreview();
     });
     preview.input.checked = this.showPreview;
-    const counting = checkField('Mostrar pontos das batidas separadas', COUNTING_KEY, (on) => {
+    const counting = checkField('Mostrar pontos das batidas separadas quando emburricado', COUNTING_KEY, (on) => {
       this.countingHelp = on;
       writeSaved(COUNTING_KEY, on ? 'on' : 'off');
       if (!this.busy) this.refresh();
@@ -295,7 +295,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.source = null;
     this.incoming = null;
     this.received = this.view.openingDraw ? [this.view.openingDraw] : [];
-    this.reconcileCountedMelds();
+    this.reconcileSeparatedMelds();
     this.inspector.close();
   }
 
@@ -315,7 +315,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.incoming = null;
     // Quem está escolhendo cartas enquanto outro joga não perde a escolha.
     this.picked = this.waitingFor(this.view) === null ? [] : this.picked.filter((card) => this.view.hand.includes(card));
-    this.reconcileCountedMelds();
+    this.reconcileSeparatedMelds();
     this.drawCountingShelf();
     this.drawPreview();
     const final = this.view;
@@ -575,7 +575,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   private get canSeparateMelds(): boolean {
-    return !this.concealed && this.waitingFor(this.view) !== null && this.view.buried[this.team] === true;
+    return !this.concealed && this.waitingFor(this.view) !== null;
   }
 
   private get separatedMelds(): readonly LaidMeld[] {
@@ -594,17 +594,15 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return super.ownHandSize - this.separatedMelds.reduce((sum, { cards }) => sum + cards.length, 0);
   }
 
-  private reconcileCountedMelds(): void {
-    const { round, seat, hand, buried } = this.view;
-    if (this.countingRound !== round || this.waitingFor(this.view) === null) {
-      this.countingRound = round;
+  private reconcileSeparatedMelds(): void {
+    const { round, seat, hand } = this.view;
+    if (this.separatedRound !== round || this.waitingFor(this.view) === null) {
+      this.separatedRound = round;
       this.separatedBySeat.clear();
       return;
     }
-    for (const [owner, groups] of this.separatedBySeat) {
-      if (!buried[this.teamAt(owner)]) this.separatedBySeat.delete(owner);
-      else if (owner === seat) this.separatedBySeat.set(owner, groups.filter(({ cards }) => cards.every((card) => hand.includes(card))));
-    }
+    const groups = this.separatedBySeat.get(seat);
+    if (groups) this.separatedBySeat.set(seat, groups.filter(({ cards }) => cards.every((card) => hand.includes(card))));
   }
 
   private separateMeld(meld: LaidMeld): void {
@@ -623,22 +621,32 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     }
     const seat = this.view.seat;
     const onTable = this.attempt;
+    const showPoints = this.countingHelp && this.view.buried[this.team];
+    const canLayDown = this.myTurn && this.view.phase === 'play';
     this.countingShelf.replaceChildren(
-      ...(this.countingHelp ? [h('span', { className: 'counted-summary' },
+      ...(showPoints ? [h('span', { className: 'counted-summary' },
         `${meldPoints(groups)} pontos separados${onTable === null ? '' : ` · ${onTable} na mesa`} · ${this.view.opening[this.team]} para abrir`,
       )] : []),
       h('div', { className: 'counted-row' }, ...groups.map((meld) => {
-        const points = this.countingHelp ? meldPoints([meld]) : null;
+        const points = showPoints ? meldPoints([meld]) : null;
+        const name = meldName(meld);
+        const lay = this.button('Baixar', () => {
+          if (this.view.seat !== seat || !this.myTurn || this.view.phase !== 'play' || !this.separatedMelds.includes(meld)) return;
+          // O jogo sai da faixa quando a atualização confirma que as cartas foram baixadas.
+          this.send({ type: 'meld', cards: meld.cards });
+        });
+        lay.disabled = !canLayDown;
+        lay.ariaLabel = `Baixar ${name}`;
         const restore = this.button(points === null ? 'Voltar' : `${points} pts · Voltar`, () => {
           if (this.busy || this.awaiting || this.view.seat !== seat || !this.canSeparateMelds) return;
           this.separatedBySeat.set(seat, this.separatedMelds.filter((group) => group !== meld));
           this.refresh();
           this.countingShelf.querySelector('button')?.focus();
         }, 'secondary');
-        restore.ariaLabel = `Devolver ${meldName(meld)} à mão${points === null ? '' : `, ${points} pontos`}`;
+        restore.ariaLabel = `Devolver ${name} à mão${points === null ? '' : `, ${points} pontos`}`;
         return h('div', { className: 'counted-group' },
           h('div', { className: 'faces' }, ...meld.cards.map((card, i) => this.previewFace(card, meld.wilds.includes(i)))),
-          restore,
+          h('div', { className: 'counted-actions' }, lay, restore),
         );
       })),
     );
