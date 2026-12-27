@@ -277,7 +277,7 @@ const mayTakeMorto = (state: BuracoState, team: Team) =>
 function whyNotGoOut(state: BuracoState, seat: Seat): string | null {
   const { config } = state;
   if (state.asked === 'no') return 'Você não pode bater nesta vez';
-  if (state.swapping) return 'De fino, você não pode bater com a única carta do lixo';
+  if (state.swapping) return 'Com uma carta na mão, você não pode bater pegando a única carta da pilha de descarte';
   const canastas = state.melds[sideOf(state, seat)]!.filter((meld) => isCanasta(meld, config));
   if (config.goOut === GO_OUT.canasta && canastas.length === 0) return 'Para bater falta uma canastra';
   if (config.goOut === GO_OUT.clean && !canastas.some(({ wilds }) => wilds.length === 0)) {
@@ -434,10 +434,10 @@ function draw(state: BuracoState, seat: Seat): BuracoEvent[] {
 }
 
 function takePile(state: BuracoState, seat: Seat, rawCards: unknown, meld: unknown): BuracoEvent[] {
-  requireTurn(state, seat, 'draw', 'Não é hora de pegar o lixo');
+  requireTurn(state, seat, 'draw', 'Nesta fase da jogada, você não pode pegar a pilha de descarte');
   const cards = state.pile;
   const top = cards.at(-1);
-  if (!top) throw new RuleError('O lixo está vazio');
+  if (!top) throw new RuleError('A pilha de descarte está vazia');
   const events: BuracoEvent[] = [{ type: 'tookPile', seat, cards }];
   const { closedPile } = state.config;
   const used = closedPile ? ownCards(state, seat, rawCards ?? []) : [];
@@ -472,14 +472,16 @@ function discard(state: BuracoState, seat: Seat, card: unknown): BuracoEvent[] {
   const events: BuracoEvent[] = [];
   if (state.before) {
     // O lixo fechado foi pego para sair: sem a saída, ele volta, e a vez recomeça da compra.
-    if (state.before.phase === 'draw') throw new RuleError('Sem sair, levante as cartas para devolver o lixo');
+    if (state.before.phase === 'draw') {
+      throw new RuleError('Se não atingir o mínimo de pontos, recolha as cartas baixadas para devolver os descartes à pilha');
+    }
     ownCards(state, seat, [card]);
     events.push(pickUp(state, seat, true));
   }
   const [played] = ownCards(state, seat, [card]);
   const hand = state.hands[seat]!;
   if (played === state.taken && hand.length > 1) {
-    throw new RuleError('Você acabou de pegar essa carta do lixo');
+    throw new RuleError('Você não pode descartar nesta vez a carta que acabou de pegar');
   }
   state.hands[seat] = without(hand, [played!]);
   state.pile.push(played!);
@@ -580,7 +582,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
     },
     {
       id: 'mortoCount',
-      label: 'Mortos',
+      label: 'Mãos de reserva (mortos)',
       default: defaultConfig.mortoCount,
       choices: [
         { value: 0, label: 'Sem mortos' },
@@ -607,8 +609,8 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       'Vários curingas por jogo', 'Com mais de um, não vira canastra'),
     yesNo('jokers', 'Cartas curinga', 'Os 2 e coringas', 'Só os 2', defaultConfig.jokers,
       'Coringas do baralho', 'Além dos 2'),
-    yesNo('closedPile', 'Pegar o lixo', 'Lixo fechado', 'Lixo aberto', defaultConfig.closedPile,
-      'Lixo fechado', 'Só se pega usando a carta de cima'),
+    yesNo('closedPile', 'Pilha de descarte', 'Descarte fechado', 'Descarte aberto', defaultConfig.closedPile,
+      'Descarte fechado', 'Para pegar a pilha, use a carta do topo em um jogo'),
     packetSetting(defaultConfig.packet),
     ...drawSettings(true),
   ],

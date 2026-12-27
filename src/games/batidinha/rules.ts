@@ -162,9 +162,9 @@ function draw(state: BatidinhaState, seat: Seat, from: unknown): BatidinhaEvent[
   const events: BatidinhaEvent[] = [];
   let card: Card;
   if (from === 'discard') {
-    if (state.config.handSize === 3) throw new RuleError('Com 3 cartas, só se compra do monte');
+    if (state.config.handSize === 3) throw new RuleError('Com 3 cartas, compre apenas da pilha de compra');
     const top = state.discards.pop();
-    if (!top) throw new RuleError('O lixo está vazio');
+    if (!top) throw new RuleError('A pilha de descarte está vazia');
     card = state.taken = top;
   } else if (from === 'stock') {
     if (state.stock.length === 0) {
@@ -184,7 +184,7 @@ function discard(state: BatidinhaState, seat: Seat, card: unknown, callReady: bo
   const hand = state.hands[seat]!;
   const played = hand.find((other) => other === card);
   if (!played) throw new RuleError('Você não tem essa carta');
-  if (played === state.taken) throw new RuleError('Você acabou de pegar essa carta do lixo');
+  if (played === state.taken) throw new RuleError('Você não pode descartar nesta vez a carta que acabou de pegar');
   state.hands[seat] = drop(hand, played);
   state.discards.push(played);
   state.taken = null;

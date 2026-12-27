@@ -30,7 +30,7 @@ describe('batidinha', () => {
     const state = batidinha.setup(base, seedFrom(3));
     expect(state).toMatchObject({ phase: 'draw', turn: 1, dealer: 0 });
     expect(new Set([...state.stock, ...state.hands.flat()]).size).toBe(104);
-    expect(() => act(state, 1, { type: 'draw', from: 'discard' })).toThrow('vazio');
+    expect(() => act(state, 1, { type: 'draw', from: 'discard' })).toThrow('A pilha de descarte está vazia');
     expect(() => act(state, 0, { type: 'draw', from: 'stock' })).toThrow('vez');
     expect(() => act(state, 1, { type: 'discard', card: state.hands[1]![0] })).toThrow('descartar');
   });
@@ -44,7 +44,7 @@ describe('batidinha', () => {
     act(state, 1, { type: 'discard', card: '3C' });
     expect(state).toMatchObject({ phase: 'draw', turn: 2 });
     act(state, 2, { type: 'draw', from: 'discard' });
-    expect(() => act(state, 2, { type: 'discard', card: '3C' })).toThrow('lixo');
+    expect(() => act(state, 2, { type: 'discard', card: '3C' })).toThrow('a carta que acabou de pegar');
     expect(() => act(state, 2, { type: 'discard', card: 'AS' })).toThrow('não tem');
     act(state, 2, { type: 'discard', card: 'KS' });
     expect(state.hands.map((hand) => hand.length)).toEqual([9, 9, 9]);
@@ -127,7 +127,7 @@ describe('batidinha', () => {
   test('com 3 cartas só se compra do monte', () => {
     const state = table(['AH AS 9C', '2C 5D 9H', '4C 4D KS'], { discards: ['AD'] }, { handSize: 3 });
     expect(batidinha.viewFor(state, 1).canTakeDiscard).toBe(false);
-    expect(() => act(state, 1, { type: 'draw', from: 'discard' })).toThrow('monte');
+    expect(() => act(state, 1, { type: 'draw', from: 'discard' })).toThrow('pilha de compra');
     expect(() => act(state, 0, { type: 'ready' })).toThrow('fura');
     expect(winningHand(cards('AH AS AD 9C'))).toMatchObject({ discard: '9C' });
   });

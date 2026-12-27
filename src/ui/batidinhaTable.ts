@@ -72,7 +72,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
           await this.startRound();
           break;
         case 'stockRefilled':
-          this.status.textContent = 'O lixo voltou para o monte';
+          this.status.textContent = 'Os descartes foram embaralhados para renovar a pilha de compra';
           break;
         case 'drew':
           this.drawn = { seat: event.seat, key: event.card ?? stockKey(this.view.stockCount) };
@@ -86,7 +86,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
           break;
         case 'ready':
           this.drawScore();
-          this.status.textContent = `${this.name(event.seat)} está na boa!`;
+          this.status.textContent = `Falta uma carta para ${this.name(event.seat)} bater!`;
           await this.pause(1_100);
           break;
         case 'knocked':
@@ -159,7 +159,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     if (phase !== 'discard' || !hand.includes(card)) return;
     if (card === taken) {
       this.scene.shake(card);
-      this.status.textContent = 'Você acabou de pegar essa carta do lixo';
+      this.status.textContent = 'Você não pode descartar nesta vez a carta que acabou de pegar';
     } else if (this.selected === card) {
       this.send({ type: 'discard', card });
     } else {
@@ -189,7 +189,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
         );
       }),
     );
-    this.info.textContent = `Rodada ${view.round}. Carteador: ${this.name(view.dealer)}. Monte: ${view.stockCount}`;
+    this.info.textContent = `Rodada ${view.round} · Carteador: ${this.name(view.dealer)} · Compra: ${view.stockCount}`;
   }
 
   protected override plateNote(seat: Seat): string | null {
@@ -203,7 +203,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     const { phase, turn, discards } = this.view;
     if (this.concealed) {
       this.status.textContent =
-        phase === 'claim' ? `${this.name(turn)}, o descarte serve para você!` : `Vez de ${this.name(turn)}`;
+        phase === 'claim' ? `${this.name(turn)}, você pode bater com a carta descartada!` : `Vez de ${this.name(turn)}`;
       this.controls.append(this.revealButton());
       return;
     }
@@ -232,11 +232,11 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
 
   private showDraw(): void {
     this.status.textContent = this.view.canTakeDiscard
-      ? 'Sua vez: compre do monte ou pegue o lixo'
-      : 'Sua vez: compre do monte';
+      ? 'Sua vez: compre ou pegue a carta descartada'
+      : 'Sua vez: compre uma carta';
     this.controls.append(
-      this.button('Monte', () => this.send({ type: 'draw', from: 'stock' })),
-      ...(this.view.canTakeDiscard ? [this.button('Lixo', () => this.takeDiscard())] : []),
+      this.button('Comprar', () => this.send({ type: 'draw', from: 'stock' })),
+      ...(this.view.canTakeDiscard ? [this.button('Descarte', () => this.takeDiscard())] : []),
     );
     this.addHandButtons();
   }
@@ -250,7 +250,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
       : !card
         ? 'Escolha uma carta para descartar'
         : announces
-          ? 'Com esse descarte você fica na boa'
+          ? 'Se descartar essa carta, só falta uma para bater'
           : 'Toque de novo para descartar';
     if (canKnock) this.controls.append(this.button('Bater', () => this.send({ type: 'knock' })));
     if (card) {
@@ -339,8 +339,8 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     const stock = slots ? slotCenter(slots[0]!) : { x: center.x - cardWidth * 0.62 * pileScale, y: pileY };
     const discard = slots ? slotCenter(slots[1]!) : { x: center.x + cardWidth * 0.62 * pileScale, y: pileY };
     if (slots) this.drawArenaSlots([
-      { rect: slots[0]!, text: `Monte · ${view.stockCount}`, active: active && view.phase === 'draw' },
-      { rect: slots[1]!, text: `Lixo · ${view.discards.length}`, active: active && (view.canTakeDiscard || this.selected !== null) },
+      { rect: slots[0]!, text: `Compra · ${view.stockCount}`, active: active && view.phase === 'draw' },
+      { rect: slots[1]!, text: `Descarte · ${view.discards.length}`, active: active && (view.canTakeDiscard || this.selected !== null) },
     ]);
     const placements: Placement[] = [];
 
@@ -354,7 +354,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
         x: stock.x,
         y: stock.y - i * 0.5,
         scale: pileScale,
-        ...(top && active && view.phase === 'draw' && { tap: STOCK_TAP, label: 'Comprar do monte' }),
+        ...(top && active && view.phase === 'draw' && { tap: STOCK_TAP, label: 'Comprar uma carta' }),
       });
     }
     view.discards.forEach((card, i) => {

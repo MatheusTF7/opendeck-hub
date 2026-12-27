@@ -77,7 +77,7 @@ export class BuracoInspector {
     if (meld === undefined) return this.close();
     const [title, about, body] =
       subject === 'pile' || meld === null
-        ? ['Lixo', this.pileAbout(table.view), this.pile(table.view)]
+        ? ['Pilha de descarte', this.pileAbout(table.view), this.pile(table.view)]
         : [meldName(meld), `Jogo de ${table.teamName(subject.team)}`, this.meld(meld, subject.team, table)];
     // Redesenhar não pode mover a lista nem tirar o foco de quem está navegando por ela.
     const scrolled = this.dialog.querySelector('.inspect-body')?.scrollTop ?? 0;
@@ -98,11 +98,11 @@ export class BuracoInspector {
 
   private pileAbout({ pile, pileCount }: BuracoView): string {
     const count = plural(pileCount, 'carta', 'cartas');
-    return pile.length < pileCount ? `${count}, só as de cima à vista` : `${count}, a última é a de cima`;
+    return pile.length < pileCount ? `${count} na pilha. Só as cartas do topo estão visíveis.` : `${count} na pilha, da base ao topo.`;
   }
 
   private pile({ pile }: BuracoView): HTMLElement[] {
-    if (pile.length === 0) return [h('p', {}, 'O lixo está vazio.')];
+    if (pile.length === 0) return [h('p', {}, 'A pilha de descarte está vazia.')];
     return [h('div', { className: 'faces' }, ...pile.map((card) => this.face(card)))];
   }
 
@@ -191,7 +191,7 @@ export class BuracoInspector {
           ),
         );
       }),
-      h('section', {}, h('h3', {}, 'Monte e lixo'), go('pile', 'Lixo', view.pileCount)),
+      h('section', {}, h('h3', {}, 'Pilhas da mesa'), go('pile', 'Pilha de descarte', view.pileCount)),
     );
   }
 }

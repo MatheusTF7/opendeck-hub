@@ -141,20 +141,20 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 ## Regras da batidinha
 
 - Dois baralhos de 52 cartas, sem curingas. Cada um recebe 9 cartas (ou 6, ou 3) e joga por si.
-- Na vez: comprar do monte ou pegar a última carta do lixo e, depois, descartar uma. Com 3 cartas, só do monte. A carta pega do lixo não pode ser descartada na mesma vez.
+- Na vez, compre uma carta da pilha de compra ou pegue a do topo da pilha de descarte. Depois, descarte uma carta. Com 3 cartas, só vale comprar. A carta que você pegou da pilha de descarte não pode voltar para ela na mesma vez.
 - Trinca: 3 ou 4 cartas do mesmo valor, sem repetir naipe. Sequência: 3 ou mais do mesmo naipe; o ás vem antes do 2 ou depois do rei, sem dar a volta.
 - Bate quem combina todas as cartas, descartando a que sobra ou usando também a comprada.
 - Furar a fila (opcional): quem avisou que está na boa pode bater com o descarte de outro, fora da vez. Se mais de um puder, a preferência segue a ordem da mesa.
 - Cada um começa com 7 ou 10 vidas. Quem não bateu perde 1, ou 2 se a batida usou também a carta extra. Sem vidas, está fora. Em "Uma rodada", quem bate vence.
-- Não há corte. Começa quem joga depois do carteador, no sentido anti-horário. Quando o monte acaba, o lixo é embaralhado e volta, menos a carta de cima.
+- O carteador distribui as cartas sem cortar o baralho. A primeira vez é de quem vem depois dele no sentido anti-horário. Quando a pilha de compra acaba, embaralhe os descartes para refazê-la e deixe a carta do topo na pilha de descarte.
 
 ## Regras do buraco
 
 O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcado com ⚙ muda em "Regras da mesa", na página do jogo. Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
 
 - 2 ou 3 jogadores, cada um por si, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
-- Na vez: comprar uma do monte ou pegar o lixo inteiro, baixar o que quiser e descartar uma.
-- Lixo ⚙: aberto, todas as cartas ficam à vista e se pega sem condição; se havia uma só, ela não pode ser descartada na mesma vez. Fechado, só se pega usando a carta de cima na hora.
+- Na vez, compre uma carta da pilha de compra ou pegue toda a pilha de descarte. Você pode baixar jogos antes de descartar uma carta.
+- **Pilha de descarte** ⚙. No descarte aberto, todas as cartas ficam à vista e você pode pegar a pilha inteira. Se havia uma única carta, ela não pode voltar para a pilha na mesma vez. No descarte fechado, você só pode pegar a pilha se usar a carta do topo imediatamente em um jogo.
 - Jogos: sequências de 3 ou mais do mesmo naipe, com o ás em qualquer ponta ou nas duas, e trincas ⚙, que podem repetir naipe. Os parceiros completam os jogos um do outro.
 - Curingas: os 2 e, se a mesa quiser, os coringas ⚙. Um jogo aceita vários ⚙, desde que tenha uma carta que não seja curinga. O 2 do próprio naipe no lugar dele não conta como curinga. Quando o jogo cresce, os curingas mudam de lugar se precisar.
 - Canastra: 7 cartas ou mais. Limpa vale 200; suja, com um curinga, 100. Com dois ou mais curingas, não é canastra. De ás a ás limpa, 500; em ouros, 1000.
@@ -162,17 +162,17 @@ O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcad
 - **Queda** ⚙: quando alguém bate, cada jogador que não baixou nada na rodada perde 125, em vez das cartas da mão. Completar o jogo do parceiro conta como baixar. O placar pode ficar negativo.
 - **Emburricado** ⚙: a dupla que começa a rodada com metade dos pontos da partida só pode baixar se um dos dois sair, com 100 pontos em jogos na mesma vez. Se perceber que não vai chegar lá, pode levantar as cartas e tentar de outro jeito, sem custo. Se encerrar a vez sem os pontos, as cartas baixadas voltam para a mão e a saída da dupla sobe para 120, 150, 180... até o fim da rodada. Fora dessa saída, carta baixada não volta para a mão. Quem cai abaixo da metade deixa de estar emburricado na rodada seguinte.
 - **Posso bater?**: em duplas, uma vez por turno, quem tem a vez pode perguntar ao parceiro, e o jogo espera a resposta. Com "sim", segue normalmente e bate se quiser e puder. Com "não", não pode bater nessa vez. Perguntar depois de baixar qualquer carta na vez vale como um "não", sem o parceiro responder: ele não pode decidir já sabendo a jogada. Perguntar não é obrigatório, mas é preciso fazê-lo antes de ficar com uma carta só: aí só resta bater.
-- **De fino**: o jogo avisa quando alguém termina a vez com uma carta. De fino, não se pode bater na mesma vez em que se pega um lixo de uma carta só.
-- Mortos ⚙: nenhum, ou dois de 11. Quem fica sem cartas pela primeira vez na dupla pega um: na hora, se baixou todas; na vez seguinte, se descartou a última. Com três jogadores, só os dois primeiros pegam.
+- **Com uma carta na mão (de fino)**. O jogo avisa quando alguém termina a vez com uma carta. Nessa situação, pegar a única carta da pilha de descarte impede a batida na mesma vez.
+- **Mãos de reserva (mortos)** ⚙. A mesa pode jogar com duas mãos de reserva de 11 cartas cada. Quem fica sem cartas pela primeira vez na dupla pega uma mão de reserva imediatamente se baixou todas as cartas, ou na vez seguinte se descartou a última. Com três jogadores, só os dois primeiros pegam.
 - Pontos: ás 15; 2 e de 8 a rei 10; de 3 a 7, 5; coringa 20. As cartas da mão descontam.
-- Se o monte acabar, um morto entra no lugar. Sem morto, a rodada termina sem batida e sem quedas.
+- Se a pilha de compra acabar, uma mão de reserva entra no lugar. Sem reserva, a rodada termina sem batida e sem quedas.
 - Vence quem passar do alvo (1200, 2000 ou 3000 ⚙) com mais pontos no fim de uma rodada; empate leva a outra.
 
 ### A mesa do buraco
 
 Cada dupla, ou cada jogador em mesas de 2 e 3, tem uma cor, igual em todos os aparelhos. Deitado e no computador, os adversários ficam dos lados, e os seus jogos, no centro (com 2, um de cada lado). Em pé, eles ficam em cima, e você, embaixo.
 
-- **Ver de perto**: tocar em um jogo abre as cartas dele, os pontos, quanto falta para a canastra e o que ainda entra, a qualquer momento. Na própria vez, com uma carta escolhida que entra ali, o toque junta a carta. **Lixo** abre o lixo inteiro.
+- **Ver de perto**: tocar em um jogo abre as cartas dele, os pontos, quanto falta para a canastra e o que ainda entra, a qualquer momento. Na própria vez, com uma carta escolhida que entra ali, o toque junta a carta. Toque no contador **Descarte** para ver as cartas visíveis na pilha.
 - **Mesa de fora**: o botão no canto mostra a mesa toda inclinada, com todos em volta. Serve só para olhar: para jogar, volte ao seu lugar.
 - No menu ☰, só para o próprio aparelho: jogos em **colunas ou linhas**, e **Destacar onde a carta escolhida entra**, que apaga os jogos em que ela não serve.
 

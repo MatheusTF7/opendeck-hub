@@ -28,6 +28,6 @@ test('o resumo traz o principal e o que foge do padrão', () => {
   const choice = loadChoice('buraco');
   expect(describeRules(choice)).toBe('1200 pontos, 15 cartas, sem mortos');
   expect(describeRules({ ...choice, settings: { ...choice.settings, mortoCount: 2, closedPile: 1 } })).toBe(
-    '1200 pontos, 15 cartas, dois mortos de 11, lixo fechado',
+    '1200 pontos, 15 cartas, dois mortos de 11, descarte fechado',
   );
 });

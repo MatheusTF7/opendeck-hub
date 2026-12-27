@@ -257,6 +257,14 @@ h1:focus { outline: none; }
   .hero { margin: 0; border-radius: 20px; }
 }
 
+@media (min-width: 900px) and (pointer: fine) {
+  .hub { grid-template-rows: auto auto auto; align-content: start; }
+  .hub .poster { flex-direction: column; align-items: center; justify-content: space-between; min-height: 320px; gap: 32px; padding: 26px 24px 22px; }
+  .hub .poster .fan { --w: 122px; --step: 40px; order: -1; margin-top: 0; }
+  .hub .poster .fan.many { --step: 24px; }
+  .hub .poster-text { position: relative; inset: auto; width: 100%; }
+}
+
 /* Sala */
 .fields { display: grid; gap: 16px; }
 .heading { margin: 0; font: 800 1.75rem/1.12 var(--display); letter-spacing: -0.02em; text-align: center; }
@@ -715,9 +723,13 @@ h1:focus { outline: none; }
 .buraco .controls:has(> :nth-child(4)) { gap: 6px; }
 .buraco .controls:has(> :nth-child(4)) button { padding-inline: 8px; }
 .controls .short { display: none; }
-@media (max-width: 359px), (max-height: 480px) {
+@media (max-width: 399px), (max-height: 480px) {
   .controls .long { display: none; }
   .controls .short { display: inline; }
+}
+@media (max-width: 359px) {
+  .board:not(.arena) .controls:has(> :nth-child(3)) { gap: 6px; }
+  .board:not(.arena) .controls:has(> :nth-child(3)) button { padding-inline: 6px; font-size: 0.875rem; }
 }
 
 /* Rótulos sobre as cartas da mesa: tamanho do monte, do lixo e das mãos fechadas. */

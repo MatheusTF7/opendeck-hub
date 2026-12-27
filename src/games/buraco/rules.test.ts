@@ -50,7 +50,7 @@ describe('buraco', () => {
     expect(state.stock).toHaveLength(104 - 66);
     expect(buraco.setup({ ...base, seats: 2, jokers: true }, seedFrom(3)).stock).toHaveLength(108 - 44);
     expect(() => act(state, 0, { type: 'draw' })).toThrow('vez');
-    expect(() => act(state, 1, { type: 'take' })).toThrow('vazio');
+    expect(() => act(state, 1, { type: 'take' })).toThrow('A pilha de descarte está vazia');
     expect(() => act(state, 1, { type: 'meld', cards: [] })).toThrow('Compre');
   });
 
@@ -107,7 +107,7 @@ describe('buraco', () => {
 
     const one = table('KD 9C', { phase: 'draw', pile: cards('4H') });
     act(one, 1, { type: 'take' });
-    expect(() => act(one, 1, { type: 'discard', card: '4H' })).toThrow('lixo');
+    expect(() => act(one, 1, { type: 'discard', card: '4H' })).toThrow('a carta que acabou de pegar');
     act(one, 1, { type: 'discard', card: 'KD' });
   });
 
@@ -415,7 +415,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
     const state = play('AS AH 4C', { ...buried(), phase: 'draw', pile: cards('3S AD') }, { closedPile: true });
     act(state, 1, { type: 'take', cards: cards('AS AH') });
     expect(state.hands[1]).toEqual(cards('4C 3S'));
-    expect(() => act(state, 1, { type: 'discard', card: '4C' })).toThrow('devolver o lixo');
+    expect(() => act(state, 1, { type: 'discard', card: '4C' })).toThrow('devolver os descartes à pilha');
     act(state, 1, { type: 'pickUp' });
     expect(state).toMatchObject({ phase: 'draw', pile: cards('3S AD'), opening: [100, 100] });
     expect(state.hands[1]).toEqual(cards('AS AH 4C'));
@@ -431,7 +431,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
     const make = (pile: string) => play('9C', { ...kings, phase: 'draw', pile: cards(pile) });
     const state = make('KD');
     act(state, 1, { type: 'take' });
-    expect(() => act(structuredClone(state), 1, meld('KD', 0))).toThrow('De fino');
+    expect(() => act(structuredClone(state), 1, meld('KD', 0))).toThrow('Com uma carta na mão');
     act(state, 1, { type: 'discard', card: '9C' });
     expect(state).toMatchObject({ turn: 2, swapping: false, hands: { 1: ['KD'] } });
     // Com mais de uma carta no lixo, vale.
@@ -443,7 +443,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
 
     const closed = play('9C', { ...kings, phase: 'draw', pile: cards('KD') }, { closedPile: true });
     expect(buraco.viewFor(closed, 1).canTakePile).toBe(false);
-    expect(() => act(closed, 1, { type: 'take', meld: 0 })).toThrow('De fino');
+    expect(() => act(closed, 1, { type: 'take', meld: 0 })).toThrow('Com uma carta na mão');
   });
 
   test('com três, cada um joga por si', () => {

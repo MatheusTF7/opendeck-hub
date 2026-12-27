@@ -259,7 +259,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'tookPile':
           this.source = event.seat;
-          this.status.textContent = `${this.name(event.seat)} pegou o lixo`;
+          this.status.textContent = `${this.name(event.seat)} pegou a pilha de descarte`;
           if (next === 'melded') {
             // Primeiro a carta de cima entra no jogo; depois o resto vai para a mão.
             const rest = event.cards.slice(0, -1);
@@ -308,7 +308,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'fino':
           this.drawTable();
-          await this.announce(`${this.name(event.seat)} está de fino!`, 1_300);
+          await this.announce(`${this.name(event.seat)} ficou com uma carta!`, 1_300);
           break;
         case 'discarded':
           this.source = event.seat;
@@ -317,7 +317,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           else await this.layout(380);
           break;
         case 'tookMorto':
-          this.status.textContent = `${this.name(event.seat)} pegou o morto`;
+          this.status.textContent = `${this.name(event.seat)} pegou uma mão de reserva`;
           this.incoming = {
             seat: event.seat,
             keys: Array.from({ length: final.handCounts[event.seat]! }, (_, card) =>
@@ -329,7 +329,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           await this.pause(500);
           break;
         case 'mortoToStock':
-          this.status.textContent = 'O monte acabou: um morto entra no lugar';
+          this.status.textContent = 'A pilha de compra acabou. Uma mão de reserva entra no lugar';
           this.mortoAsStock = true;
           await this.layout(500);
           this.mortoAsStock = false;
@@ -645,11 +645,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   protected override plateText(seat: Seat): string {
     // O aviso vem antes: em tela estreita, é o nome que pode ser cortado.
-    return this.isFino(seat) ? `De fino: ${this.name(seat)}` : this.name(seat);
+    return this.isFino(seat) ? `1 carta · ${this.name(seat)}` : this.name(seat);
   }
 
   protected override plateNote(seat: Seat): string | null {
-    return this.arena && this.isFino(seat) ? 'De fino' : null;
+    return this.arena && this.isFino(seat) ? '1 carta' : null;
   }
 
   protected override arenaTeam(seat: Seat): number {
@@ -788,22 +788,22 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   private showDraw(): void {
     const { canTakePile, closedPile, pile, seat } = this.view;
-    const you = this.isFino(seat) ? 'Você está de fino' : 'Sua vez';
-    this.controls.append(this.button('Monte', () => this.send({ type: 'draw' })));
+    const you = this.isFino(seat) ? 'Você tem uma carta' : 'Sua vez';
+    this.controls.append(this.button('Comprar', () => this.send({ type: 'draw' })));
     if (!canTakePile) {
-      this.status.textContent = `${you}: compre do monte`;
+      this.status.textContent = `${you}: compre uma carta`;
     } else if (!closedPile) {
-      this.status.textContent = `${you}: monte ou lixo?`;
-      this.controls.append(this.button('Lixo', () => this.send({ type: 'take' })));
+      this.status.textContent = `${you}: compre ou pegue os descartes`;
+      this.controls.append(this.button('Descarte', () => this.send({ type: 'take' })));
     } else {
       const top = cardText(pile.at(-1)!);
       const forms = layMeld(this.offered, meldRules(this.view)) !== null;
-      if (forms) this.controls.append(this.button('Pegar o lixo', () => this.layDown()));
+      if (forms) this.controls.append(this.button('Pegar descartes', () => this.layDown()));
       this.status.textContent = forms
-        ? `Baixar com ${top} e pegar o lixo?`
+        ? `Baixar um jogo com ${top} e pegar os descartes?`
         : this.someMeldAccepts
-          ? `Compre, ou use ${top} no jogo marcado`
-          : `Compre, ou junte cartas ao ${top}`;
+          ? `Compre ou use ${top} no jogo marcado para pegar os descartes`
+          : `Compre ou selecione cartas para usar com ${top}`;
     }
   }
 
@@ -1206,9 +1206,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const { scale, mortoScale, stock, mortos } = laid;
     const slots = arena ? arenaSlots(this.table!.piles, 3) : null;
     if (slots) this.drawArenaSlots([
-      { rect: slots[0]!, text: `Monte · ${view.stockCount}`, active: active && view.stockCount > 0 },
+      { rect: slots[0]!, text: `Compra · ${view.stockCount}`, active: active && view.stockCount > 0 },
       { rect: slots[1]!, text: `Mortos · ${view.mortos.filter((count) => count > 0).length}` },
-      { rect: slots[2]!, text: view.pile.length > 0 ? '' : 'Lixo · 0', active: active && view.canTakePile },
+      { rect: slots[2]!, text: view.pile.length > 0 ? '' : 'Descarte · 0', active: active && view.canTakePile },
     ]);
     const w = cardWidth * scale;
     const placements: Placement[] = [];
@@ -1222,7 +1222,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         x: stock.x,
         y: stock.y - i * 0.4,
         scale,
-        ...(i === shown - 1 && active && { tap: STOCK_TAP, label: 'Comprar do monte' }),
+        ...(i === shown - 1 && active && { tap: STOCK_TAP, label: 'Comprar uma carta' }),
       });
     }
     if (shown > 0 && !arena) this.tag(String(view.stockCount), stock, 'count', 20);
@@ -1256,8 +1256,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     if (view.pile.length > 0) {
       const { x, y, width, height } = laid.pileRect;
       const all = h('button', { className: 'see-pile', type: 'button', onclick: () => this.inspector.open('pile') });
-      all.append(h('span', {}, `Lixo ${view.pileCount}`));
-      all.ariaLabel = `Ver o lixo inteiro, ${view.pileCount} cartas`;
+      all.append(h('span', {}, `Descarte · ${view.pileCount}`));
+      all.ariaLabel = `Ver a pilha de descarte (${view.pileCount} ${view.pileCount === 1 ? 'carta' : 'cartas'})`;
       Object.assign(all.style, slots
         ? { left: `${x + width / 2}px`, top: `${slots[2]!.y + slots[2]!.height}px` }
         : { left: `${x + width}px`, top: `${y + height}px` });
