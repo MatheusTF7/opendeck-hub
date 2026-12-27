@@ -4,7 +4,7 @@ import type { Seat } from '../core/table';
 import { readSaved, writeSaved } from '../net/storage';
 import { isArenaWide } from './arenaLayout';
 import type { Rect } from './buracoLayout';
-import { currentMiniBackground, hasReducedHand } from './cardArt';
+import { hasReducedHand } from './cardArt';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, fanOf } from './handLayout';
@@ -193,9 +193,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   private applyDeckStyle(): void {
-    const mini = hasReducedHand();
-    this.board.toggleAttribute('data-reduced-hand', mini);
-    this.board.toggleAttribute('data-neutral-mini', mini && currentMiniBackground() === 'neutral');
+    this.board.toggleAttribute('data-reduced-hand', hasReducedHand());
   }
 
   protected createScene(): CardScene {

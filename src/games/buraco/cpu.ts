@@ -80,14 +80,14 @@ function discardValue(card: Card, hand: Card[], rules: MeldRules): number {
 }
 
 export function* buracoActions(view: BuracoView, level: CpuLevel): Generator<BuracoAction> {
-  const { seat, turn, asked, phase, hand, handCounts, pile, pileCount, closedPile, canTakePile, openingDraw } = view;
+  const { seat, turn, asked, phase, hand, pile, pileCount, closedPile, canTakePile, openingDraw } = view;
   if (asked === 'waiting') {
     if (seat === partnerOf(turn)) yield { type: 'answer', yes: true };
     return;
   }
   if (turn !== seat || phase === 'roundOver' || phase === 'gameOver') return;
 
-  const team = teamOf(seat, handCounts.length);
+  const team = teamOf(seat);
   const melds = view.melds[team]!;
   const buried = view.buried[team];
   const rules = meldRules(view);

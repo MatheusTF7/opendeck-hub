@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { buildDeck, RANKS } from '../core/cards';
-import { artUrl, backs, backUrl, decks } from './cardArt';
+import { artUrl, miniBacks, backUrl, decks } from './cardArt';
 
 test.each(decks)('$label tem arte para todas as cartas', (deck) => {
   const urls = buildDeck(RANKS, 1, true).map((card) => artUrl(card, deck));
@@ -19,7 +19,7 @@ test('a figura é a da carta', () => {
 });
 
 test('todo verso tem arte', () => {
-  expect(new Set(backs.map((back) => backUrl(back))).size).toBe(backs.length);
+  expect(new Set(miniBacks.map((back) => backUrl(back))).size).toBe(miniBacks.length);
 });
 
 test('a preferência antiga abre em Mini e trocar de baralho restaura seu verso padrão', async () => {
@@ -33,9 +33,9 @@ test('a preferência antiga abre em Mini e trocar de baralho restaura seu verso 
     vi.resetModules();
     const art = await import('./cardArt');
     expect(art.hasReducedHand()).toBe(true);
-    expect(art.currentBack().id).toBe('back-black-large');
-    expect(art.currentMiniBackground()).toBe('neutral');
-    art.chooseMiniBackground('classic');
+    expect(art.currentBack().id).toBe('back-neutral-blue');
+    art.chooseBack(art.miniBacks[1]!);
+    expect(art.currentBack().id).toBe('back-neutral-red');
 
     art.chooseDeck(art.decks[1]!);
     expect(art.hasReducedHand()).toBe(false);
@@ -44,9 +44,9 @@ test('a preferência antiga abre em Mini e trocar de baralho restaura seu verso 
 
     art.chooseBack(art.backs[3]!);
     art.chooseReducedHand(true);
-    expect(art.currentBack().id).toBe('back-blue-custom');
-    expect(art.currentMiniBackground()).toBe('classic');
-    expect(saved.get('opendeck:mini-background:')).toBe('classic');
+    expect(art.currentBack().id).toBe('back-neutral-red');
+    expect(saved.get('opendeck:mini-back:')).toBe('back-neutral-red');
+    expect(saved.get('opendeck:back:')).toBe('back-blue-custom');
   } finally {
     vi.unstubAllGlobals();
   }

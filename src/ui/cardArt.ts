@@ -29,6 +29,11 @@ export const backs: readonly ArtOption[] = [
   { id: 'back-red-custom', label: 'Xadrez vermelho', credit: UNKNOWN },
   { id: 'back-blue-custom', label: 'Xadrez azul', credit: UNKNOWN },
 ];
+export const miniBacks: readonly ArtOption[] = [
+  { id: 'back-neutral-blue', label: 'Azul neutro (v1)', credit: 'OpenDeck Hub' },
+  { id: 'back-neutral-red', label: 'Vermelho neutro (v1)', credit: 'OpenDeck Hub' },
+  ...backs,
+];
 
 const pick = (options: readonly ArtOption[], id: string | null) =>
   options.find((option) => option.id === id) ?? options[0]!;
@@ -38,23 +43,23 @@ let deck = pick(decks, readSaved('deck'));
 const savedBack = readSaved('back');
 let back = backs.find(({ id }) => id === savedBack);
 let reducedHand = readSaved('reduced-hand') === 'on';
-export type MiniBackground = 'classic' | 'neutral';
-let miniBackground: MiniBackground = readSaved('mini-background') === 'classic' ? 'classic' : 'neutral';
+const savedMiniBack = readSaved('mini-back');
+let miniBack = miniBacks.find(({ id }) => id === savedMiniBack);
 
 export const currentDeck = () => deck;
-export const currentBack = () => back ?? backs[reducedHand ? 1 : 0]!;
+export const currentBack = () => reducedHand ? miniBack ?? back ?? miniBacks[0]! : back ?? backs[0]!;
 export const hasReducedHand = () => reducedHand;
-export const currentMiniBackground = () => miniBackground;
-export function chooseMiniBackground(option: MiniBackground): void {
-  miniBackground = option;
-  writeSaved('mini-background', option);
-}
 export function chooseDeck(option: ArtOption): void {
   deck = option;
   writeSaved('deck', option.id);
   chooseReducedHand(false);
 }
 export function chooseBack(option: ArtOption): void {
+  if (reducedHand) {
+    miniBack = option;
+    writeSaved('mini-back', option.id);
+    return;
+  }
   back = option;
   writeSaved('back', option.id);
 }

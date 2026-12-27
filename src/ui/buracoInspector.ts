@@ -1,10 +1,11 @@
-import { isJoker, rankOf, suitOf, type Card } from '../core/cards';
+import { rankOf, suitOf, type Card } from '../core/cards';
 import { layMeld, type LaidMeld } from '../core/laidMelds';
 import { facesOf, meldOrder, openings } from '../games/buraco/meldInfo';
 import {
   canastaBonus,
   defaultConfig,
   isCanasta,
+  isWild,
   meldPoints,
   meldRules,
   teamOf,
@@ -117,7 +118,7 @@ export class BuracoInspector {
     const open = openings(meld, view);
     const rules = meldRules(view);
     const mine = hand.filter((card) => layMeld([...cards, card], rules));
-    const own = team === teamOf(view.seat, view.handCounts.length);
+    const own = team === teamOf(view.seat);
     const fact = (label: string, value: string) => h('div', {}, h('dt', {}, label), h('dd', {}, value));
     return [
       h(
@@ -156,8 +157,8 @@ export class BuracoInspector {
 
   private face(card: Card, note: string | null = null): HTMLElement {
     const picture = h('span', { className: 'face', role: 'img', ariaLabel: cardName(card) }, createFront(card));
-    if (note === null) return h('figure', {}, picture);
-    return h('figure', { className: isJoker(card) ? '' : 'wild' }, picture, h('figcaption', {}, note));
+    return h('figure', { className: isWild(card) ? 'wild' : '' }, picture,
+      ...(note === null ? [] : [h('figcaption', {}, note)]));
   }
 
   /** Todos os jogos da mesa, por dono, para ir de um ao outro sem fechar. */
@@ -178,7 +179,7 @@ export class BuracoInspector {
       button.dataset.go = subject === 'pile' ? 'pile' : `${subject.team}-${subject.meld}`;
       return button;
     };
-    const own = teamOf(view.seat, view.handCounts.length);
+    const own = teamOf(view.seat);
     const teams = view.melds.map((_, team) => team).sort((a, b) => Number(b === own) - Number(a === own));
     return h(
       'nav',

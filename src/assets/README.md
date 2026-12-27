@@ -5,6 +5,7 @@
 | `classic-color`, `classic-ghost` | Adrian Kennard (RevK), <https://www.me.uk/cards/> | CC0 (domínio público), segundo a página |
 | `backs/back-*-min`, `backs/joker-*` | Mesmo gerador dos clássicos | CC0 |
 | `backs/back-*-large` | Os `-min` com a estampa ampliada e outra cor, feitos para este projeto | CC0 |
+| `backs/back-neutral-*` | Versos do Mini, feitos para este projeto | — |
 | `modern-custom`, `backs/back-*-custom`, `backs/back-red`, `backs/back-blue`, `backs/empty-card` | Não identificada | Não confirmada |
 
 **Artes sem origem identificada:** foram obtidas antes de 2024 em uma plataforma de recursos gratuitos que, pelo que lembramos, permitia distribuir e alterar. O autor e os termos exatos se perderam. Se você é o autor, abra uma issue: damos o crédito ou retiramos os arquivos.

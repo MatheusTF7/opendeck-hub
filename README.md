@@ -1,6 +1,6 @@
 # OpenDeck Hub
 
-Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (2 jogadores, ou 4 em duplas), **batidinha** (pife ou cacheta, de 2 a 4 jogadores) e **buraco** (2 ou 3 jogadores, ou 4 em duplas).
+Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (2 jogadores, ou 4 em duplas), **batidinha** (pife ou cacheta, de 2 a 4 jogadores) e **buraco** (2 jogadores ou 4 em duplas).
 
 ```
 npm install
@@ -158,7 +158,7 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 
 O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcado com ⚙ muda em "Regras da mesa", na página do jogo. Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
 
-- 2 ou 3 jogadores, cada um por si, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
+- 2 jogadores, um contra um, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
 - Na vez, compre uma carta da pilha de compra ou pegue toda a pilha de descarte. Você pode baixar jogos antes de descartar uma carta.
 - **Primeira compra da rodada**. Quem começa decide na hora se fica com a primeira carta ou se a coloca no descarte e compra outra. Depois dessa decisão, a jogada segue normalmente.
 - **Pilha de descarte** ⚙. No descarte aberto, todas as cartas ficam à vista e você pode pegar a pilha inteira. Se havia uma única carta, ela não pode voltar para a pilha na mesma vez. No descarte fechado, você só pode pegar a pilha se usar a carta do topo imediatamente em um jogo.
@@ -170,7 +170,7 @@ O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcad
 - **Emburricado** ⚙: a dupla que começa a rodada com metade dos pontos da partida só pode baixar se um dos dois sair, com 100 pontos em jogos na mesma vez. Se perceber que não vai chegar lá, pode levantar as cartas e tentar de outro jeito, sem custo. Se encerrar a vez sem os pontos, as cartas baixadas voltam para a mão e a saída da dupla sobe para 120, 150, 180... até o fim da rodada. Fora dessa saída, carta baixada não volta para a mão. Quem cai abaixo da metade deixa de estar emburricado na rodada seguinte.
 - **Posso bater?**: em duplas, uma vez por turno, quem tem a vez pode perguntar ao parceiro, e o jogo espera a resposta. Com "sim", segue normalmente e bate se quiser e puder. Com "não", não pode bater nessa vez. Perguntar depois de baixar qualquer carta na vez vale como um "não", sem o parceiro responder: ele não pode decidir já sabendo a jogada. Perguntar não é obrigatório, mas é preciso fazê-lo antes de ficar com uma carta só: aí só resta bater.
 - **Com uma carta na mão (de fino)**. O jogo avisa quando alguém termina a vez com uma carta. Nessa situação, pegar a única carta da pilha de descarte impede a batida na mesma vez.
-- **Mãos de reserva (mortos)** ⚙. A mesa pode jogar com duas mãos de reserva de 11 cartas cada. Quem fica sem cartas pela primeira vez na dupla pega uma mão de reserva imediatamente se baixou todas as cartas, ou na vez seguinte se descartou a última. Com três jogadores, só os dois primeiros pegam.
+- **Mãos de reserva (mortos)** ⚙. A mesa pode jogar com duas mãos de reserva de 11 cartas cada. Na primeira vez que um jogador ou sua dupla fica sem cartas, ele pega uma mão de reserva imediatamente se baixou todas as cartas, ou na vez seguinte se descartou a última.
 - Pontos: ás 15; 2 e de 8 a rei 10; de 3 a 7, 5; coringa 20. As cartas da mão descontam.
 - Se a pilha de compra acabar, uma mão de reserva entra no lugar. Sem reserva, a rodada termina sem batida e sem quedas.
 - Vence quem passar do alvo (1200, 2000 ou 3000 ⚙) com mais pontos no fim de uma rodada; empate leva a outra.

@@ -111,7 +111,9 @@ export class Match<Config, State, Event, View> {
   static restore<C, S, E, V>(game: GameModule<C, S, E, V>, saved: string) {
     const data = JSON.parse(saved) as { game: string; state: S };
     if (data.game !== game.id) throw new Error(`Partida salva de outro jogo: ${data.game}`);
-    return new Match(game, data.state);
+    const match = new Match(game, data.state);
+    if (!game.seatOptions.includes(match.seatCount)) throw new RuleError('Número de jogadores inválido na partida salva');
+    return match;
   }
 
   serialize(): string {

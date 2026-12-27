@@ -524,29 +524,23 @@ describe('buraco de 15 cartas, sem mortos', () => {
     expect(() => act(closed, 1, { type: 'take', meld: 0 })).toThrow('Com uma carta na mão');
   });
 
-  test('com três, cada um joga por si', () => {
-    const config = { ...local, seats: 3, target: 100 };
-    const state = buraco.setup(config, seedFrom(1));
-    expect(state).toMatchObject({ melds: [[], [], []], score: [0, 0, 0], opening: [100, 100, 100] });
-    Object.assign(state, {
-      phase: 'play', turn: 2, melds: [[laid('3S 4S 5S')], [], [CLEAN]], laid: [true, false, true],
-      hands: [cards('KS'), cards('KH'), cards('9C')],
-    });
-    expect(buraco.viewFor(state, 2).canAsk).toBe(false);
-    act(state, 2, { type: 'discard', card: '9C' });
-    // Quem não baixou cai sozinho: ninguém divide pontos.
-    expect(state.last!.teams.map(({ total }) => total)).toEqual([10, -130, 360]);
-    expect(state).toMatchObject({ phase: 'gameOver', winner: 2 });
+  test('só cria e retoma partidas de dois ou quatro jogadores', () => {
+    expect(buraco.seatOptions).toEqual([2, 4]);
+    const config = { ...local, seats: 3 };
+    expect(() => buraco.setup(config, seedFrom(1))).toThrow('2 jogadores ou 4 em duplas');
+    const state = buraco.setup(local, seedFrom(1));
+    const saved = JSON.stringify({ game: buraco.id, state: { ...state, config } });
+    expect(() => Match.restore(buraco, saved)).toThrow('Número de jogadores inválido');
   });
 
-  test('com três, empate na frente leva a mais uma rodada', () => {
-    const state = buraco.setup({ ...local, seats: 3, target: 100 }, seedFrom(1));
+  test('com dois, empate leva a mais uma rodada', () => {
+    const state = buraco.setup({ ...local, seats: 2, target: 100 }, seedFrom(1));
     Object.assign(state, {
-      phase: 'play', turn: 1, score: [500, 400, 0], laid: [true, true, true],
-      hands: [[], cards('9C'), []],
+      phase: 'play', turn: 1, score: [500, 400], laid: [true, true],
+      hands: [[], cards('9C')],
     });
     act(state, 1, { type: 'discard', card: '9C' });
-    expect(state).toMatchObject({ phase: 'roundOver', score: [500, 500, 0], winner: null });
+    expect(state).toMatchObject({ phase: 'roundOver', score: [500, 500], winner: null });
   });
 });
 
@@ -561,7 +555,7 @@ function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
     const top = view.pile.at(-1);
     if (view.canTakePile && nextInt(rng, 3) === 0) {
       if (!view.closedPile) options.push({ type: 'take' });
-      view.melds[teamOf(view.seat, view.handCounts.length)]!.forEach((_, meld) => options.push({ type: 'take', meld }));
+      view.melds[teamOf(view.seat)]!.forEach((_, meld) => options.push({ type: 'take', meld }));
       hand.forEach((a, i) =>
         hand.slice(i + 1).forEach((b) => {
           if (layMeld([top!, a, b], rules)) options.push({ type: 'take', cards: [a, b] });
@@ -573,7 +567,7 @@ function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
   const rules = meldRules(view);
   const start = nextInt(rng, Math.max(hand.length, 1));
   const discards = hand.map((_, i) => ({ type: 'discard', card: hand[(start + i) % hand.length] }));
-  const team = teamOf(view.seat, view.handCounts.length);
+  const team = teamOf(view.seat);
   // Emburricado, tenta sair só de vez em quando: senão levantaria e baixaria as cartas para sempre.
   if (view.buried[team] && view.melds[team]!.length === 0 && nextInt(rng, 4) > 0) return discards;
   view.melds[team]!.forEach((meld, index) =>
@@ -597,8 +591,6 @@ describe('partidas simuladas', () => {
     ['fechado com trincas e coringas, 4 jogadores', 4, { closedPile: true, sets: true, jokers: true }],
     ['aberto com qualquer canastra, 2 jogadores', 2, { goOut: GO_OUT.canasta }],
     ['regras do grupo, 4 jogadores', 4, local],
-    ['regras do grupo, 3 jogadores', 3, local],
-    ['fechado com dois mortos, 3 jogadores', 3, { closedPile: true, sets: true }],
     ['regras do grupo com lixo fechado e mortos, 2 jogadores', 2, { ...local, closedPile: true, mortoCount: 2 }],
   ];
   test.each(variants)('%s: chega ao fim sem travar nem perder cartas', (_, seats, config) => {

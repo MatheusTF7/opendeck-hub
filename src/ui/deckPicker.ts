@@ -1,18 +1,13 @@
 import { isJoker, suitOf, type Card } from '../core/cards';
 import {
   artUrl, backs, backUrl, chooseBack, chooseDeck, chooseReducedHand,
-  currentBack, currentDeck, decks, hasReducedHand, type ArtOption,
-  chooseMiniBackground, currentMiniBackground, type MiniBackground,
+  currentBack, currentDeck, decks, hasReducedHand, miniBacks, type ArtOption,
 } from './cardArt';
 import { h } from './dom';
 import { cardText } from './scene';
 
 let pickers = 0;
 const MINI = { id: 'mini', label: 'Mini' };
-const MINI_BACKGROUNDS: readonly { id: MiniBackground; label: string }[] = [
-  { id: 'neutral', label: 'Neutro (v1)' },
-  { id: 'classic', label: 'Clássico' },
-];
 
 /** Aparência do baralho, só para este aparelho. `sample` são as cartas da amostra. */
 export function deckFields(sample: readonly Card[], onChange?: () => void): HTMLElement[] {
@@ -21,9 +16,10 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
   const refresh = () => {
     const [deck, back] = [currentDeck(), currentBack()];
     credit.textContent = `Cartas: ${deck.credit}. Verso: ${back.credit}.`;
-    for (const input of backOptions.querySelectorAll('input')) input.checked = input.value === back.id;
-    backgroundOptions.hidden = !hasReducedHand();
-    deckOptions.classList.toggle('neutral-mini', currentMiniBackground() === 'neutral');
+    const mini = hasReducedHand();
+    backOptions.hidden = mini;
+    miniBackOptions.hidden = !mini;
+    for (const input of (mini ? miniBackOptions : backOptions).querySelectorAll('input')) input.checked = input.value === back.id;
   };
   const choices = <Option extends { id: string; label: string }>(
     id: string,
@@ -57,6 +53,7 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
     );
   const picture = (src: string) => h('img', { loading: 'lazy', alt: '', src });
   const backOptions = choices('back', 'Verso', backs, currentBack(), chooseBack, (option) => [picture(backUrl(option))]);
+  const miniBackOptions = choices('mini-back', 'Verso do Mini', miniBacks, currentBack(), chooseBack, (option) => [picture(backUrl(option))]);
   const deckOptions = choices<ArtOption | typeof MINI>(
     'deck', 'Cartas', [...decks, MINI], hasReducedHand() ? MINI : currentDeck(),
     (option) => {
@@ -69,17 +66,11 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
       return h('span', { className: red ? 'mini-sample red' : 'mini-sample' }, cardText(card));
     }),
   );
-  const backgroundOptions = choices(
-    'mini-background', 'Fundo do Mini', MINI_BACKGROUNDS,
-    MINI_BACKGROUNDS.find(({ id }) => id === currentMiniBackground())!,
-    ({ id }) => chooseMiniBackground(id),
-    ({ id }) => [h('span', { className: `mini-sample ${id}` }, 'Q♥︎')],
-  );
   refresh();
   return [
     deckOptions,
-    backgroundOptions,
     backOptions,
+    miniBackOptions,
     h('p', { className: 'credit' }, 'Só muda neste aparelho.'),
     credit,
   ];

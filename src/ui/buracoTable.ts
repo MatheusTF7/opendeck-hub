@@ -5,6 +5,7 @@ import type { Seat } from '../core/table';
 import { meldOrder } from '../games/buraco/meldInfo';
 import {
   isCanasta,
+  isWild,
   meldPoints,
   meldRules,
   partnerOf,
@@ -188,8 +189,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       };
     },
   }));
-  /** O que os outros baixaram desde a última vez de quem vê a mesa. */
-  private readonly recent = new Set<Card>();
   /** Cartas que já estavam em jogos baixados na última vez que a mesa foi desenhada. */
   private melded = new Set<Card>();
 
@@ -284,7 +283,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   private teamAt(seat: Seat): Team {
-    return teamOf(seat, this.view.handCounts.length);
+    return teamOf(seat);
   }
 
   /** Todas, começando pela de quem vê a mesa. */
@@ -312,7 +311,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.picked = [];
     this.selectedSeparated = null;
     this.selectedTableMeld = null;
-    this.recent.clear();
     this.source = null;
     this.incoming = null;
     this.received = this.view.openingDraw ? [this.view.openingDraw] : [];
@@ -351,7 +349,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       switch (event.type) {
         case 'roundStarted':
           this.orders.clear();
-          this.recent.clear();
           await this.startRound();
           await this.announceBuried();
           break;
@@ -393,7 +390,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'melded': {
           this.source = event.seat;
-          if (event.seat !== final.seat) event.cards.forEach((card) => this.recent.add(card));
           if (emptied) await this.stage(final, this.beforeMorto(final, event.seat));
           else await this.layout(420);
           const meld = final.melds[this.teamAt(event.seat)]?.[event.meld];
@@ -434,7 +430,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'discarded':
           this.source = event.seat;
-          if (event.seat === final.seat) this.recent.clear();
           if (emptied) await this.stage(final, this.beforeMorto(final, event.seat));
           else await this.layout(380);
           break;
@@ -683,7 +678,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
             this.refresh();
             this.countingShelf.querySelectorAll<HTMLButtonElement>('.counted-select')[groups.indexOf(meld)]?.focus();
           },
-        }, h('span', { className: 'faces' }, ...meld.cards.map((card, i) => this.previewFace(card, meld.wilds.includes(i), 'span'))));
+        }, h('span', { className: 'faces' }, ...meld.cards.map((card) => this.previewFace(card, 'span'))));
         return h('div', { className: 'counted-group' },
           select,
           h('div', { className: 'counted-actions' }, lay, restore),
@@ -743,13 +738,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const { phase, closedPile, canTakePile } = this.view;
     const cards = this.myTurn && phase === 'draw' && closedPile && canTakePile ? this.offered : this.picked;
     const meld = layMeld(cards, meldRules(this.view));
-    this.previewCards.replaceChildren(...(meld?.cards ?? cards).map((card, index) =>
-      this.previewFace(card, meld?.wilds.includes(index)),
+    this.previewCards.replaceChildren(...(meld?.cards ?? cards).map((card) =>
+      this.previewFace(card),
     ));
   }
 
-  private previewFace(card: Card, wild = false, tag: 'figure' | 'span' = 'figure'): HTMLElement {
-    return h(tag, { className: wild ? 'wild' : '' },
+  private previewFace(card: Card, tag: 'figure' | 'span' = 'figure'): HTMLElement {
+    return h(tag, { className: isWild(card) ? 'wild' : '' },
       h('span', { className: 'face', role: 'img', ariaLabel: cardName(card) }, createFront(card)),
     );
   }
@@ -1083,22 +1078,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const turn = this.waitingFor(this.view);
     [table.ours, table.opponents].forEach(({ sides }, i) => {
       const { element, title, empty } = this.zones[i]!;
-      const teams = this.teamsOn(sides);
+      const team = i === 0 ? this.team : 1 - this.team;
       const label = i === 0 ? (pair ? 'Jogos da sua dupla' : 'Seus jogos') : 'Jogos dos adversários';
-      element.className = teams.length === 1 ? `zone team-${teams[0]}` : 'zone shared';
+      element.className = `zone team-${team}`;
       element.classList.toggle('active', turn !== null && sides.includes(this.sideOf(turn)));
       element.ariaLabel = label;
       title.textContent = this.outside ? '' : this.arena || table.wide || i === 0 ? label : 'Adversários';
-      empty.hidden = teams.some((team) => this.view.melds[team]!.length > 0) || this.deck !== null || this.outside;
+      empty.hidden = this.view.melds[team]!.length > 0 || this.deck !== null || this.outside;
     });
-  }
-
-  private teamsOn(sides: readonly Side[]): Team[] {
-    return [...new Set(sides.map((side) => this.teamOn(side)))];
-  }
-
-  private teamOn(side: Side): Team {
-    return this.teamAt(this.view.handCounts.findIndex((_, seat) => this.sideOf(seat) === side));
   }
 
   protected override isFino(seat: Seat): boolean {
@@ -1602,8 +1589,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       incoming?.seat === seat ? count - incoming.keys.length : count,
     );
     const table = [
-      ...this.meldPlacements(opponents, geometry),
-      ...this.meldPlacements(ours, geometry),
+      ...this.meldPlacements(opponents, 1 - this.team, geometry),
+      ...this.meldPlacements(ours, this.team, geometry),
       ...this.pilePlacements(geometry),
     ];
     const choosingDraw = view.phase === 'chooseDraw' && this.myTurn;
@@ -1677,12 +1664,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return handKey(this.source, this.view.handCounts[this.source]! + index);
   }
 
-  private meldPlacements(field: Field, { cardWidth }: Geometry): Placement[] {
-    const teams = this.teamsOn(field.sides);
-    const shown = teams.flatMap((team) => {
-      const melds = this.view.melds[team]!;
-      return meldOrder(melds).map((index) => ({ team, index, meld: melds[index]! }));
-    });
+  private meldPlacements(field: Field, team: Team, { cardWidth }: Geometry): Placement[] {
+    const melds = this.view.melds[team]!;
+    const shown = meldOrder(melds).map((index) => ({ index, meld: melds[index]! }));
     if (shown.length === 0) return [];
     const packed = packMelds(
       shown.map(({ meld }) => meld.cards.length),
@@ -1708,7 +1692,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       : 0;
     const known = new Set(this.lastKeys);
     let fresh = 0;
-    return shown.flatMap(({ team, index, meld: { cards, wilds } }, i) => {
+    return shown.flatMap(({ index, meld: { cards } }, i) => {
       const { step } = packed.melds[i]!;
       const x = packed.melds[i]!.x + aside;
       const y = packed.melds[i]!.y + down;
@@ -1727,10 +1711,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         x: x + (columns ? 0 : at * step),
         y: y + (columns ? at * step : 0),
         scale,
-        dim: fits === false,
         ...(mini ? { mini } : columns && { index: 'top' as const }),
-        ...(wilds.includes(at) && { mark: 'wild' }),
-        ...(!wilds.includes(at) && (teams.length > 1 || this.recent.has(card)) && { mark: `team-${team}` }),
+        ...(isWild(card) && { mark: 'wild' }),
       }));
     });
   }
@@ -1834,6 +1816,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         card,
         ...laid.pile[i]!,
         scale,
+        ...(isWild(card) && { mark: 'wild' }),
         ...(active && view.canTakePile && { look: 'playable' as const, tap: PILE_TAP }),
       });
     });

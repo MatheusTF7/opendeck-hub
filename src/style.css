@@ -6,7 +6,6 @@
   --muted: #a9c0c8;
   --accent: #f2b544;
   --card: #fdfdfb;
-  --mini-card: #f5f4ef;
   --red: #d92b26;
   --black: #0f0f0f;
   /* Uma cor por dupla, no placar, na área dela e nas cartas recém-baixadas. */
@@ -359,10 +358,7 @@ h1:focus { outline: none; }
 .art-options .sample { max-width: 100%; }
 .art-options[name='deck'] .sample { width: min(100%, var(--deck-sample-width, 36px)); aspect-ratio: 5 / 7; overflow: hidden; border-radius: 6px; }
 .art-options[name='deck'] .sample > :is(img, .mini-sample) { display: grid; width: 100%; height: 100%; object-fit: contain; }
-.art-options[name='mini-background'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mini-sample { display: grid; place-items: center; width: 36px; max-width: 100%; aspect-ratio: 5 / 7; border-radius: 6px; background: var(--card); color: var(--black); font-size: 1.15em; font-weight: 750; }
-.neutral-mini .mini-sample, .mini-sample.neutral { background: var(--mini-card); }
-.mini-sample.neutral, .mini-sample.classic { color: var(--red); }
 .mini-sample.red { color: var(--red); }
 .menu .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
 .menu .row input { flex: none; width: 24px; height: 24px; accent-color: var(--accent); }
@@ -525,7 +521,6 @@ h1:focus { outline: none; }
 .rim { border-radius: 46px; background: #3c2a22; }
 .rim[hidden], .zone[hidden] { display: none; }
 .zone { overflow: hidden; border-radius: 20px; background: var(--field); }
-.zone.shared { --team: #a0c3bd; --field: #233e41; }
 .buraco.settled .zone, .buraco.settled .rim { transition: translate 0.32s, width 0.32s, height 0.32s; }
 .zone.active { background: color-mix(in srgb, var(--team) 14%, var(--field)); }
 .zone b { position: absolute; top: 4px; right: 14px; line-height: var(--strip); font-size: 0.8125rem; font-weight: 600; }
@@ -569,11 +564,7 @@ h1:focus { outline: none; }
 .play-direction svg { display: block; width: 100%; height: 100%; }
 .play-direction.counterclockwise svg { transform: scaleX(-1); }
 .card[data-mark='fino'] .side { outline: 2px dashed var(--accent); outline-offset: 2px; }
-.card[data-mark='team-0'] .front { background: var(--card-team-0, #c5e8fb); }
-.card[data-mark='team-1'] .front { background: var(--card-team-1, #ffd3de); }
-.card[data-mark='team-2'] .front { background: var(--card-team-2, #cdf0d3); }
-.card[data-mark='wild'] .front { background: #ffd98c; }
-.card.dim .front::after { content: ''; position: absolute; inset: 0; background: var(--table-deep); opacity: 0.58; }
+.card[data-mark='wild'] .front, .wild .front { background: #fbefd7; }
 /* Em coluna, só o alto da carta fica à vista: valor e naipe na mesma linha. */
 .card.index-top .index { top: 2%; left: 6%; width: auto; display: flex; align-items: center; gap: 4%; }
 .card.index-top .index b { font-size: calc(var(--card-w) * 0.33); }
@@ -589,7 +580,6 @@ h1:focus { outline: none; }
 .card[data-mini='strip'] .index { grid-auto-flow: column; column-gap: calc(var(--card-w) * 0.04); line-height: 1; }
 .card[data-mini='strip'] .index b, .card[data-mini='strip'] .index i { font-size: calc(var(--card-w) * 0.5); }
 /* Na mão, o valor e o naipe ficam no canto que as cartas vizinhas deixam à vista. */
-[data-neutral-mini] { --card: var(--mini-card); --card-team-0: #e1edf2; --card-team-1: #f3e4e7; --card-team-2: #e3eee3; }
 [data-reduced-hand] .index-corner .art { display: none; }
 [data-reduced-hand] .index-corner .side { border-radius: calc(var(--card-w) * 0.12); }
 [data-reduced-hand] .index-corner .index { top: 4%; width: 34%; line-height: 0.94; }
@@ -821,7 +811,6 @@ h1:focus { outline: none; }
 .faces { --card-w: clamp(54px, 13vw, 78px); display: flex; flex-wrap: wrap; gap: 8px; }
 .faces figure { width: var(--card-w); margin: 0; }
 .face { position: relative; display: block; height: calc(var(--card-w) * 1.4); }
-.wild .front { background: #ffe3a6; }
 .faces figcaption { margin-top: 4px; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--accent); }
 .buraco .prompt:has(.hand-melds > :not([hidden])) { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; gap: 4px; }
 .hand-melds { display: flex; align-items: end; justify-content: center; gap: 6px; max-width: 100%; min-width: 0; }
@@ -929,6 +918,7 @@ h1:focus { outline: none; }
 .deck-settings { margin-bottom: 16px; }
 .deck-settings summary { padding-block: 10px; cursor: pointer; font-weight: 650; }
 .deck-settings .art-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:is(.you, .deck-settings) .art-options[name='mini-back'] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .deck-settings .option { padding-inline: 3px; font-size: 0.875rem; overflow-wrap: anywhere; }
 .deck-settings .sample :is(img, .mini-sample) { width: 36px; max-width: 100%; border-radius: 4px; }
 .deck-settings .sample img { display: block; }

@@ -37,9 +37,10 @@ test('Emburricados permite levantar, falhar ou abrir com 100 pontos na primeira 
   expect(opening.viewFor(0).buried).toEqual([false, true]);
 });
 
-test('Mesa cheia tem jogos dos três jogadores e aceita encaixe', () => {
+test('Mesa cheia tem jogos das duas duplas e aceita encaixe', () => {
   const match = fullTable.create();
-  expect(match.viewFor(0).melds.map((melds) => melds.length)).toEqual([5, 4, 5]);
+  expect(match.seatCount).toBe(4);
+  expect(match.viewFor(0).melds.map((melds) => melds.length)).toEqual([5, 9]);
   match.dispatch(0, { type: 'meld', cards: ['JH'], meld: 1 });
   expect(match.viewFor(0).melds[0]![1]!.cards).toContain('JH');
 });

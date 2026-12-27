@@ -37,7 +37,7 @@ function makeTable({
       if (!meld) throw new Error(`Jogo inválido no cenário de Buraco: ${cards.join(' ')}`);
       return meld;
     }));
-    state.laid = state.hands.map((_, seat) => state.melds[teamOf(seat, seats)]!.length > 0);
+    state.laid = state.hands.map((_, seat) => state.melds[teamOf(seat)]!.length > 0);
     state.fresh = !state.laid[0];
   }
   return state;
@@ -60,11 +60,11 @@ export const buracoScenarios = [
   },
   {
     title: 'Mesa cheia',
-    about: 'Três jogadores, jogos longos, trincas e canastras para conferir a organização da mesa.',
+    about: 'Duas duplas com jogos longos, trincas e canastras para conferir a organização da mesa.',
     create() {
       return Match.fromState(buraco, makeTable({
-        seats: 3,
-        otherHandSize: 4,
+        seats: 4,
+        otherHandSize: 3,
         hand: ['JH', "QH'", "KH'", "AH'", "10S'", "JS'", "9H'", "10H'", "JD'", "10D'", "2D'", "KC'", "KD'"],
         pile: ["8D'", "JC'", "5C'", "KS'", "9D'", "5D'", "3C'", "QC'", "8C'"],
         melds: [
@@ -80,8 +80,6 @@ export const buracoScenarios = [
             ['7D', '8D', '9D', '10D', 'JD', 'QD'],
             ['3H', '3D', "3D'"],
             ['10C', 'JC', 'QC'],
-          ],
-          [
             ['AH', '2H', "3H'", '4H', "5H'", "6H'", "7H'"],
             ['6C', '7C', '8C', '9C', '2D'],
             ["4H'", "4C'", "4D'"],

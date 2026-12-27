@@ -168,7 +168,7 @@ function wide(
     const left = inner.x + CORNER;
     sit(3, left, y, piles.x - left - 8);
     sit(1, right, y, width - MARGIN - CORNER - right);
-    if (seats === 4) sit(2, (width - pilesGap) / 2, MARGIN + strip / 2, pilesGap);
+    sit(2, (width - pilesGap) / 2, MARGIN + strip / 2, pilesGap);
   }
   const sides = meldSides(seats);
   return {
@@ -199,10 +199,10 @@ function tall(
   const ours = field({ ...full, y: top + share + pilesHeight, height: room - share }, sides.ours);
   const y = top + 4 + strip / 2;
   const maxWidth = full.width * 0.36;
-  if (seats > 2) {
+  if (seats === 4) {
     sit(3, full.x + 4, y, maxWidth);
     sit(1, full.x + full.width - 4 - maxWidth, y, maxWidth);
-    if (seats === 4) sit(2, full.x + 4, ours.rect.y + 4 + strip / 2, maxWidth);
+    sit(2, full.x + 4, ours.rect.y + 4 + strip / 2, maxWidth);
   } else sit(2, full.x + 4, y, full.width * 0.6);
   return {
     wide: false,
@@ -373,7 +373,7 @@ export function outsideLayout(plan: Rect, cardWidth: number, seats: number, turn
   const at = (seen: Side) => taken.find((side) => (((side - turn) % 4) + 4) % 4 === seen);
   const [near, right, far, left] = [at(0), at(1), at(2), at(3)];
   const edge = depth + 6;
-  const sideMargin = seats > 2 ? edge : 6;
+  const sideMargin = seats === 4 ? edge : 6;
   // As zonas são definidas no tampo e acompanham a rotação, junto com os lugares.
   const core = {
     x: center.x - plan.width / 2 + WOOD + sideMargin,
