@@ -1,4 +1,4 @@
-import type { Field, LaidPiles, Rect, Side } from './buracoLayout';
+import { meldSides, type Field, type LaidPiles, type Rect, type Side } from './buracoLayout';
 
 const GAP = 8;
 
@@ -20,21 +20,15 @@ export function arenaBuraco(area: Rect, cardWidth: number, seats: number, wide: 
     rect,
     melds: { x: rect.x + 8, y: rect.y + 24, width: rect.width - 16, height: Math.max(rect.height - 30, 1) },
   });
-  const ours: Side[] = seats === 4 ? [0, 2] : [0];
-  const rivals: Side[] = seats === 4 ? [3, 1] : [2];
-  const awayFields = (rect: Rect) => seats === 3
-    ? arenaSlots(rect, 2).map((part, i) => field(part, [i === 0 ? 3 : 1]))
-    : [field(rect, rivals)];
+  const sides = meldSides(seats);
   if (wide) {
     const pileWidth = Math.min(width * 0.38, cardWidth * 4.5);
     const fieldSpace = width - pileWidth - GAP * 2;
-    const fieldWidth = seats === 3 ? (fieldSpace - GAP) / 3 : fieldSpace / 2;
-    const awayWidth = fieldSpace - fieldWidth;
-    const away = { x: x + width - awayWidth, y, width: awayWidth, height };
+    const fieldWidth = fieldSpace / 2;
     const pileHeight = Math.min(height, cardWidth * 1.4 + 24);
     return {
-      ours: field({ x, y, width: fieldWidth, height }, ours),
-      rivals: awayFields(away),
+      ours: field({ x, y, width: fieldWidth, height }, sides.ours),
+      opponents: field({ x: x + width - fieldWidth, y, width: fieldWidth, height }, sides.opponents),
       piles: { x: x + fieldWidth + GAP, y: y + (height - pileHeight) / 2, width: pileWidth, height: pileHeight },
     };
   }
@@ -42,8 +36,8 @@ export function arenaBuraco(area: Rect, cardWidth: number, seats: number, wide: 
   const fieldHeight = (height - pileHeight - GAP * 2) / 2;
   const away = { x, y, width, height: fieldHeight };
   return {
-    ours: field({ ...away, y: y + height - fieldHeight }, ours),
-    rivals: awayFields(away),
+    ours: field({ ...away, y: y + height - fieldHeight }, sides.ours),
+    opponents: field(away, sides.opponents),
     piles: { x, y: y + fieldHeight + GAP, width, height: pileHeight },
   };
 }

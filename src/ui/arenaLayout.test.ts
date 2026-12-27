@@ -14,11 +14,12 @@ function expectInside(outer: Rect, inner: Rect) {
   expect(inner.y + inner.height).toBeLessThanOrEqual(outer.y + outer.height + 0.001);
 }
 
-test.each(frames)('a Arena reserva uma área para cada lado e outra para as pilhas (deitada: $wide)', ({ area, cardWidth, wide }) => {
+test.each(frames)('a Arena reserva duas zonas e uma área para as pilhas (deitada: $wide)', ({ area, cardWidth, wide }) => {
   for (const seats of [2, 3, 4]) {
-    const { ours, rivals, piles } = arenaBuraco(area, cardWidth, seats, wide);
-    const fields = [ours, ...rivals];
-    expect(fields.flatMap(({ sides }) => sides).sort()).toEqual(seats === 2 ? [0, 2] : seats === 3 ? [0, 1, 3] : [0, 1, 2, 3]);
+    const { ours, opponents, piles } = arenaBuraco(area, cardWidth, seats, wide);
+    const fields = [ours, opponents];
+    expect(ours.sides).toEqual(seats === 4 ? [0, 2] : [0]);
+    expect(opponents.sides).toEqual(seats === 2 ? [2] : [3, 1]);
     const rects = [...fields.map(({ rect }) => rect), piles];
     fields.forEach(({ rect, melds }) => expectInside(rect, melds));
     for (const [i, a] of rects.entries()) {

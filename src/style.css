@@ -504,7 +504,7 @@ h1:focus { outline: none; }
 .plate.side-2.beside { translate: 0 0; }
 .plate.side-3 { left: 6px; }
 
-/* Buraco: uma mesa, com uma parte para cada dupla ou jogador. */
+/* Buraco: uma zona própria e uma zona compartilhada pelos adversários. */
 .team-0 { --team: var(--team-0); --field: var(--field-0); }
 .team-1 { --team: var(--team-1); --field: var(--field-1); }
 .team-2 { --team: var(--team-2); --field: var(--field-2); }
@@ -514,9 +514,11 @@ h1:focus { outline: none; }
 .rim { border-radius: 46px; background: #3c2a22; }
 .rim[hidden], .zone[hidden] { display: none; }
 .zone { overflow: hidden; border-radius: 20px; background: var(--field); }
+.zone.shared { --team: #a0c3bd; --field: #233e41; }
 .buraco.settled .zone, .buraco.settled .rim { transition: translate 0.32s, width 0.32s, height 0.32s; }
 .zone.active { background: color-mix(in srgb, var(--team) 14%, var(--field)); }
 .zone b { position: absolute; top: 4px; right: 14px; line-height: var(--strip); font-size: 0.8125rem; font-weight: 600; }
+.buraco.wide:not(.outside, .arena) .zone b { inset: var(--zone-label-y) 8px auto; line-height: 16px; text-align: center; }
 .buraco:not(.wide) .zone:not(:first-child) b { left: 0; right: 0; text-align: center; }
 .zone p { position: absolute; inset: var(--strip) 8px 0; margin: 0; display: grid; place-content: center; text-align: center; font-size: 0.8125rem; color: color-mix(in srgb, var(--ink) 80%, var(--team)); }
 .buraco header { gap: 8px; }
@@ -595,6 +597,8 @@ h1:focus { outline: none; }
 .meld.faded span { opacity: 0.55; }
 .see-pile { position: absolute; padding: 8px; border: 0; background: none; translate: -100% -100%; margin: 14px 0 0 14px; pointer-events: auto; }
 .tags .see-pile span { position: static; display: block; padding: 1px 7px; border: 1px solid var(--line); border-radius: 99px; font-size: 0.75rem; font-weight: 650; }
+.pile-discard { position: absolute; top: 0; left: 0; padding: 0; border: 2px dashed var(--accent); border-radius: 10px; background: transparent; pointer-events: auto; }
+.tags .pile-discard span { right: 0; bottom: 0; color: var(--accent); font-size: clamp(0.625rem, 2vw, 0.75rem); }
 
 /* Deitado, a mesa ocupa a largura toda; placar, aviso e botões ficam em uma faixa entre ela e a mão. */
 .buraco.wide > header { position: static; height: 0; padding: 0; }
@@ -792,6 +796,9 @@ h1:focus { outline: none; }
 .face { position: relative; display: block; height: calc(var(--card-w) * 1.4); }
 .wild .front { background: #ffe3a6; }
 .faces figcaption { margin-top: 4px; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--accent); }
+.meld-preview { position: absolute; z-index: 220; top: 50%; left: 50%; translate: -50% -50%; width: max-content; max-width: calc(100% - 24px); padding: 8px 10px 10px; border: 1px solid var(--accent); border-radius: 12px; background: var(--table-deep); box-shadow: 0 6px 24px rgb(0 0 0 / 0.5); text-align: center; pointer-events: none; }
+.meld-preview b { display: block; margin-bottom: 6px; color: var(--accent); font-size: 0.8125rem; }
+.meld-preview .faces { --card-w: min(62px, 16vw, 13dvh, calc((100vw - 44px) / var(--preview-count) - 4px)); justify-content: center; gap: 4px; }
 .inspect nav { display: grid; gap: 12px; margin-top: 14px; }
 .inspect nav section { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .inspect h3 { flex-basis: 100%; margin: 0; font-size: 0.875rem; font-weight: 650; color: var(--team, var(--muted)); }

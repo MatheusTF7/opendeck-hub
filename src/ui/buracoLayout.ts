@@ -30,11 +30,18 @@ export const chooseMeldStyle = (style: MeldStyle) => writeSaved(STYLE_KEY, style
 /** Lado da mesa visto por quem joga: 0 embaixo, 1 direita, 2 em cima, 3 esquerda. */
 export type Side = 0 | 1 | 2 | 3;
 
-/** Um pedaço da mesa, com os jogos de quem se senta ali. */
+/** Uma zona de jogos, com os lugares dos jogadores que a compartilham. */
 export interface Field {
   rect: Rect;
   melds: Rect;
   sides: readonly Side[];
+}
+
+export function meldSides(seats: number): { ours: Side[]; opponents: Side[] } {
+  return {
+    ours: seats === 4 ? [0, 2] : [0],
+    opponents: seats === 2 ? [2] : [3, 1],
+  };
 }
 
 /** O nome de um jogador. `x` é a ponta esquerda, e `y`, o meio. */
@@ -60,11 +67,7 @@ export interface TableLayout {
   /** A borda da mesa; em pé não há. */
   rim: Rect | null;
   ours: Field;
-  /**
-   * Da esquerda para a direita. Com quatro, deitado, os dois lados são da mesma dupla.
-   * Em terceira pessoa, todos os outros lugares, inclusive o do parceiro.
-   */
-  rivals: Field[];
+  opponents: Field;
   /** Monte, mortos e lixo. */
   piles: Rect;
   /** Espaço para o nome do parceiro, entre o monte e o lixo. */
@@ -84,10 +87,9 @@ export interface TableSize {
 /** O que está na mesa e muda a divisão do espaço, no celular em pé. */
 export interface TableContent {
   seats: number;
-  /** Quantas cartas tem cada jogo. */
+  /** Quantas cartas tem cada jogo, por zona. */
   ours: readonly number[];
-  /** Por adversário; com quatro, uma lista só. */
-  rivals: readonly (readonly number[])[];
+  opponents: readonly number[];
   style: MeldStyle;
   showOtherHands?: boolean;
 }
@@ -112,16 +114,6 @@ const inset = ({ x, y, width, height }: Rect, top: number): Rect => ({
   width: width - 2 * PADDING,
   height: height - top - PADDING,
 });
-
-/** Divide a largura entre os lados e o centro. */
-function thirds({ x, width }: Pick<Rect, 'x' | 'width'>, side: number) {
-  const wing = width * side;
-  return [
-    { x, width: wing },
-    { x: x + wing, width: width - 2 * wing },
-    { x: x + width - wing, width: wing },
-  ] as const;
-}
 
 /** Vista do próprio lugar. */
 export function tableLayout(size: TableSize, content: TableContent): TableLayout {
@@ -168,40 +160,28 @@ function wide(
   rim.height = bottom - rim.y;
   const inner = { x: rim.x + RIM, y: rim.y + RIM, width: rim.width - 2 * RIM, height: rim.height - 2 * RIM };
   const y = inner.y + strip / 2 + 4;
-  const meldTop = handRoom > 0 ? Math.max(top, y + strip / 2 + 4 + handRoom) : top;
-  const field = (part: Pick<Rect, 'x' | 'width'>, ...sides: Side[]): Field => {
-    const rect = { ...part, y: inner.y, height: inner.height };
+  const meldTop = Math.max(top, y + strip / 2 + handRoom) + 19;
+  const field = (x: number, sides: readonly Side[]): Field => {
+    const rect = { x, y: inner.y, width: inner.width / 2, height: inner.height };
     return { rect, melds: inset(rect, meldTop - inner.y), sides };
   };
-  const pileRow = { y: MARGIN, height: pileHeight };
-  const base = { wide: true, strip, rim, pills, hands };
+  const pileWidth = Math.min(inner.width * 0.46, 500);
+  const piles = { x: (width - pileWidth) / 2, y: MARGIN, width: pileWidth, height: pileHeight };
+  const pilesGap = seats === 4 ? Math.min(pileWidth * 0.34, 170) : 0;
+  const right = piles.x + pileWidth + 8;
   if (seats === 2) {
-    const half = inner.width / 2;
-    const middle = Math.min(inner.width * 0.38, 420);
-    const piles = { ...pileRow, x: width / 2 - middle / 2, width: middle };
-    const pillX = piles.x + middle + 8;
-    sit(2, pillX, y, width - MARGIN - CORNER - pillX);
-    return {
-      ...base,
-      ours: field({ x: inner.x, width: half }, 0),
-      rivals: [field({ x: inner.x + half, width: half }, 2)],
-      piles,
-      pilesGap: 0,
-    };
+    sit(2, right, y, width - MARGIN - CORNER - right);
+  } else {
+    const left = inner.x + CORNER;
+    sit(3, left, y, piles.x - left - 8);
+    sit(1, right, y, width - MARGIN - CORNER - right);
+    if (seats === 4) sit(2, (width - pilesGap) / 2, MARGIN + strip / 2, pilesGap);
   }
-  const pair = seats === 4;
-  // Com três, cada um tem os próprios jogos: os lados são iguais. Em duplas, os adversários dividem os deles.
-  const [left, center, right] = thirds(inner, pair ? 0.27 : 1 / 3);
-  sit(3, left.x + CORNER, y, left.width - CORNER - 4);
-  sit(1, right.x + 8, y, right.width - CORNER - 8);
-  const pilesGap = pair ? Math.min(center.width * 0.34, 170) : 0;
-  if (pair) sit(2, center.x + center.width / 2 - pilesGap / 2, MARGIN + strip / 2, pilesGap);
+  const sides = meldSides(seats);
   return {
-    ...base,
-    ours: field(center, 0, 2),
-    rivals: [field(left, 3), field(right, 1)],
-    piles: { ...pileRow, x: center.x + 10, width: center.width - 20 },
-    pilesGap,
+    wide: true, strip, rim, pills, hands, piles, pilesGap,
+    ours: field(inner.x, sides.ours),
+    opponents: field(width / 2, sides.opponents),
   };
 }
 
@@ -219,27 +199,24 @@ function tall(
   const pilesHeight = cardWidth * 1.4 * (height < LOW ? 0.5 : 0.62) + 14;
   const room = bottom - top - pilesHeight;
   const head = strip + 8 + handRoom;
-  const columns = seats === 3
-    ? [{ x: full.x, width: full.width / 2 - 3 }, { x: full.x + full.width / 2 + 3, width: full.width / 2 - 3 }]
-    : [full];
-  const share = room * split(content, columns.map((column) => column.width), full.width, room, head, cardWidth);
-  const seated: Side[][] = seats === 4 ? [[3, 1]] : seats === 3 ? [[3], [1]] : [[2]];
+  const share = room * split(content, full.width, room, head, cardWidth);
+  const sides = meldSides(seats);
   const field = (rect: Rect, sides: readonly Side[]): Field => ({ rect, melds: inset(rect, head), sides });
-  const rivals = columns.map((column, i) => field({ ...column, y: top, height: share }, seated[i]!));
-  const ours = field({ ...full, y: top + share + pilesHeight, height: room - share }, seats === 4 ? [0, 2] : [0]);
+  const opponents = field({ ...full, y: top, height: share }, sides.opponents);
+  const ours = field({ ...full, y: top + share + pilesHeight, height: room - share }, sides.ours);
   const y = top + 4 + strip / 2;
   const maxWidth = full.width * 0.36;
-  if (seats === 4) {
+  if (seats > 2) {
     sit(3, full.x + 4, y, maxWidth);
     sit(1, full.x + full.width - 4 - maxWidth, y, maxWidth);
-    sit(2, full.x + 4, ours.rect.y + 4 + strip / 2, maxWidth);
-  } else rivals.forEach(({ rect, sides }) => sit(sides[0]!, rect.x + 4, y, Math.min(rect.width - 8, full.width * 0.6)));
+    if (seats === 4) sit(2, full.x + 4, ours.rect.y + 4 + strip / 2, maxWidth);
+  } else sit(2, full.x + 4, y, full.width * 0.6);
   return {
     wide: false,
     strip,
     rim: null,
     ours,
-    rivals,
+    opponents,
     piles: { x: full.x + 8, width: full.width - 16, y: top + share + 6, height: pilesHeight - 12 },
     pilesGap: 0,
     pills,
@@ -249,14 +226,13 @@ function tall(
 
 /** Parte da altura para os jogos dos outros: quem tem mais jogos ganha espaço, se isso aumentar as cartas. */
 function split(
-  { rivals, ours, style }: TableContent,
-  widths: readonly number[],
+  { opponents, ours, style }: TableContent,
   width: number,
   room: number,
   head: number,
   card: number,
 ): number {
-  const quality = (sizes: readonly number[], width: number, height: number) => {
+  const quality = (sizes: readonly number[], height: number) => {
     if (sizes.length === 0) return Infinity;
     const { scale, visible, mini } = packMelds(sizes, inset({ x: 0, y: 0, width, height }, head), card, style);
     if (mini) return scale * MINI[mini].text;
@@ -265,8 +241,8 @@ function split(
   let best = { share: 0.5, quality: 0 };
   for (const share of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65]) {
     const worst = Math.min(
-      ...rivals.map((sizes, i) => quality(sizes, widths[i]!, room * share)),
-      quality(ours, width, room * (1 - share)),
+      quality(opponents, room * share),
+      quality(ours, room * (1 - share)),
     );
     if (worst > best.quality * 1.05) best = { share, quality: worst };
   }
@@ -382,7 +358,7 @@ export function turnPoint({ x, y }: Point, plan: Rect, quarters: number): Point 
 }
 
 /**
- * A mesa inteira: um tampo só, com um lugar na frente de cada jogador e o monte no centro.
+ * O tampo inteiro, com os lugares em volta e as duas zonas separadas pelas pilhas.
  * `turn` são os quartos de volta que a mesa já girou. As posições saem como se ela estivesse
  * parada e a pessoa tivesse mudado de lado: assim as cartas sempre ficam de pé para quem olha.
  */
@@ -398,68 +374,57 @@ export function outsideLayout(plan: Rect, cardWidth: number, seats: number, turn
   const depth = cardHeight * scale + 8;
   const strip = Math.min(Math.max(short * 0.08, 18), 30);
   const spread = short * 0.2;
-  const taken: readonly Side[] = seats === 2 ? [0, 2] : seats === 3 ? [0, 1, 3] : [0, 1, 2, 3];
+  const sides = meldSides(seats);
+  const taken = [...sides.ours, ...sides.opponents];
   /** Quem está em cada lado de quem olha. */
   const at = (seen: Side) => taken.find((side) => (((side - turn) % 4) + 4) % 4 === seen);
   const [near, right, far, left] = [at(0), at(1), at(2), at(3)];
-  const edge = (side: Side | undefined) => (side === undefined ? 6 : depth + 6);
+  const edge = depth + 6;
+  const sideMargin = seats > 2 ? edge : 6;
+  // As zonas são definidas no tampo e acompanham a rotação, junto com os lugares.
   const core = {
-    x: inner.x + edge(left),
-    y: inner.y + edge(far),
-    width: inner.width - edge(left) - edge(right),
-    height: inner.height - edge(far) - edge(near),
+    x: center.x - plan.width / 2 + WOOD + sideMargin,
+    y: center.y - plan.height / 2 + WOOD + edge,
+    width: plan.width - 2 * (WOOD + sideMargin),
+    height: plan.height - 2 * (WOOD + edge),
   };
-  const wings = left !== undefined || right !== undefined;
-  const ends = Number(far !== undefined) + Number(near !== undefined);
   const gap = 6;
-  const pileMost = cardHeight * 0.9;
-  const middle = ends === 0
-    ? core.height
-    : wings ? core.height * (ends === 2 ? 0.42 : 0.62) : Math.min(pileMost, core.height * 0.24);
-  const end = ends === 0 ? 0 : (core.height - middle) / ends - gap;
-  const middleY = core.y + (far === undefined ? 0 : end + gap);
+  const pileHeight = Math.min(cardHeight * 0.9, core.height * 0.28);
+  const fieldHeight = (core.height - pileHeight) / 2 - gap;
+  const seen = (rect: Rect): Rect => {
+    const { x, y } = turnPoint(centerOf(rect), plan, turn);
+    const [width, height] = turn % 2 === 0 ? [rect.width, rect.height] : [rect.height, rect.width];
+    return { x: x - width / 2, y: y - height / 2, width, height };
+  };
+  const field = (y: number, sides: readonly Side[]): Field => {
+    const rect = seen({ ...core, y, height: fieldHeight });
+    return { rect, melds: inset(rect, PADDING), sides };
+  };
 
   const pills: TableLayout['pills'] = {};
   const hands: TableLayout['hands'] = {};
-  const fields: Field[] = [];
-  const place = (side: Side, rect: Rect, top = 5) => fields.push({ rect, melds: inset(rect, top), sides: [side] });
-  const sit = (side: Side, y: number) => {
-    const beside = center.x + (spread + cardWidth * scale) / 2 + 8;
-    hands[side] = { x: center.x, y, rotation: 0, scale, spread };
-    pills[side] = { x: beside, y, maxWidth: inner.x + inner.width - 30 - beside, inset: 0 };
-  };
-  // Onde as mãos dos lados não alcançam, a largura toda da mesa está livre.
   const reach = (spread + cardWidth * scale) / 2 + 4;
-  const free = middleY <= center.y - reach && middleY + middle >= center.y + reach;
-  const row = wings && free ? { x: inner.x + 8, width: inner.width - 16 } : { x: core.x, width: core.width };
-  if (far !== undefined) {
-    sit(far, inner.y + depth / 2);
-    place(far, { ...row, y: core.y, height: end });
-  }
-  if (near !== undefined) {
-    sit(near, inner.y + inner.height - depth / 2);
-    place(near, { ...row, y: core.y + core.height - end, height: end });
-  }
-  const wing = core.width * (left !== undefined && right !== undefined ? 0.34 : 0.55);
-  const beside = (side: Side, x: number, handX: number) => {
-    hands[side] = { x: handX, y: center.y, rotation: 90, scale, spread };
-    pills[side] = { x: x + 4, y: middleY + strip / 2 + 4, maxWidth: wing - 8, inset: 0 };
-    place(side, { x, width: wing, y: middleY, height: middle }, strip + 8);
+  const sit = (side: Side, y: number) => {
+    const beside = center.x + reach + 4;
+    hands[side] = { x: center.x, y, rotation: 0, scale, spread };
+    pills[side] = { x: beside, y, maxWidth: inner.x + inner.width - 12 - beside, inset: 0 };
   };
-  if (left !== undefined) beside(left, core.x, inner.x + depth / 2);
-  if (right !== undefined) beside(right, core.x + core.width - wing, inner.x + inner.width - depth / 2);
-  const pileX = core.x + (left === undefined ? 0 : wing) + gap;
-  const pileWidth = core.x + core.width - (right === undefined ? 0 : wing) - gap - pileX;
-  // Em um meio estreito, o lixo fica abaixo do monte (ver layPiles).
-  const pileHeight = Math.min(pileWidth < middle ? pileWidth * 2 : pileMost, middle);
-  const ours = fields.find(({ sides }) => sides[0] === 0)!;
+  if (far !== undefined) sit(far, inner.y + depth / 2);
+  if (near !== undefined) sit(near, inner.y + inner.height - depth / 2);
+  const beside = (side: Side, x: number, right: boolean) => {
+    hands[side] = { x, y: center.y, rotation: 90, scale, spread };
+    const maxWidth = Math.min(short * 0.26, 120);
+    pills[side] = { x: right ? x + depth / 2 - maxWidth : x - depth / 2, y: center.y - reach - strip / 2, maxWidth, inset: 0 };
+  };
+  if (left !== undefined) beside(left, inner.x + depth / 2, false);
+  if (right !== undefined) beside(right, inner.x + inner.width - depth / 2, true);
   return {
     wide: true,
     strip,
     rim: plan,
-    ours,
-    rivals: fields.filter((field) => field !== ours),
-    piles: { x: pileX, width: pileWidth, y: middleY + (middle - pileHeight) / 2, height: pileHeight },
+    ours: field(core.y + core.height - fieldHeight, sides.ours),
+    opponents: field(core.y, sides.opponents),
+    piles: seen({ ...core, y: center.y - pileHeight / 2, height: pileHeight }),
     pilesGap: 0,
     pills,
     hands,

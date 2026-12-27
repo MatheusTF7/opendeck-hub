@@ -22,8 +22,8 @@ const screens = [
   ['computador', { width: 1366, height: 768, cardWidth: 88, handHeight: 160 }],
 ] as const;
 
-/** Tudo o que não pode se cobrir: jogos de cada um, monte e lixo. */
-const parts = ({ ours, rivals, piles }: TableLayout) => [ours.melds, ...rivals.map(({ melds }) => melds), piles];
+/** Tudo o que não pode se cobrir: as duas zonas de jogos, monte e lixo. */
+const parts = ({ ours, opponents, piles }: TableLayout) => [ours.melds, opponents.melds, piles];
 
 function expectMelds(sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle, about: string): void {
   const { scale, columns, melds, ratio } = packMelds(sizes, area, cardWidth, style);
@@ -45,7 +45,7 @@ function expectTable(table: TableLayout, cardWidth: number, ours: readonly numbe
   all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(overlap(a, b), about).toBe(false)));
   for (const style of styles) {
     expectMelds(ours, table.ours.melds, cardWidth, style, `${about}, ${style}`);
-    for (const { melds } of table.rivals) expectMelds(theirs, melds, cardWidth, style, `${about}, ${style}`);
+    expectMelds(theirs, table.opponents.melds, cardWidth, style, `${about}, ${style}`);
   }
   for (const pile of [0, 1, 12, 40]) {
     const { scale, stock, pile: cards, pileRect } = layPiles(table.piles, cardWidth, pile, true, false, table.pilesGap);
@@ -63,9 +63,11 @@ test.each(screens)('%s: nada se cobre e tudo cabe, com 2, 3 ou 4 jogadores', (_,
   for (const seats of [2, 3, 4]) {
     for (const theirs of deals) {
       for (const ours of deals) {
-        const rivals = seats === 3 ? [theirs, theirs] : [theirs];
-        const table = tableLayout(size, { seats, ours, rivals, style: 'auto' });
-        expectTable(table, size.cardWidth, ours, theirs, `${seats} jogadores, ${theirs} contra ${ours}`);
+        const opponents = seats === 3 ? [...theirs, 3, 7] : theirs;
+        const table = tableLayout(size, { seats, ours, opponents, style: 'auto' });
+        expect(table.ours.sides).toEqual(seats === 4 ? [0, 2] : [0]);
+        expect(table.opponents.sides).toEqual(seats === 2 ? [2] : [3, 1]);
+        expectTable(table, size.cardWidth, ours, opponents, `${seats} jogadores, ${theirs} contra ${ours}`);
       }
     }
   }
@@ -73,7 +75,7 @@ test.each(screens)('%s: nada se cobre e tudo cabe, com 2, 3 ou 4 jogadores', (_,
 
 test.each(screens)('%s: as mãos fechadas ficam abaixo dos nomes e fora dos jogos', (_, size) => {
   for (const seats of [2, 3, 4]) {
-    const content = { seats, ours: [7], rivals: seats === 3 ? [[3], [3]] : [[3]], style: 'auto' as const };
+    const content = { seats, ours: [7], opponents: [3, 3], style: 'auto' as const };
     const compact = tableLayout(size, content);
     const shown = tableLayout(size, { ...content, showOtherHands: true });
     for (const side of [1, 2, 3] as const) {
@@ -87,7 +89,7 @@ test.each(screens)('%s: as mãos fechadas ficam abaixo dos nomes e fora dos jogo
       const top = pill.y + shown.strip / 2;
       expect(hand.spread).toBeGreaterThan(compact.hands[side]!.spread);
       expectInside({ x: pill.x, y: top, width: pill.maxWidth, height: size.height - top }, row, `lugar ${side}`);
-      for (const { melds } of [shown.ours, ...shown.rivals]) expect(overlap(row, melds)).toBe(false);
+      for (const { melds } of [shown.ours, shown.opponents]) expect(overlap(row, melds)).toBe(false);
     }
   }
 });
@@ -97,14 +99,15 @@ const areaOf = ({ width, height, handHeight }: (typeof screens)[number][1]): Rec
   return { x: 6, y: lying ? 6 : 68, width: width - 12, height: height - handHeight - (lying ? 82 : 186) };
 };
 
-test.each(screens)('%s: em terceira pessoa, cada um tem o próprio lugar, de qualquer lado', (_, size) => {
+test.each(screens)('%s: em terceira pessoa, os lugares e as duas zonas giram com a mesa', (_, size) => {
   const plan = tablePlan(areaOf(size));
   for (const seats of [2, 3, 4]) {
     for (const turn of [-1, 0, 1, 2, 3]) {
       const table = outsideLayout(plan, size.cardWidth, seats, turn);
       const about = `${seats} jogadores, ${turn} quartos`;
-      expect(table.rivals.length + 1, about).toBe(seats);
-      const all = [table.ours.rect, ...table.rivals.map(({ rect }) => rect), table.piles];
+      expect(table.ours.sides, about).toEqual(seats === 4 ? [0, 2] : [0]);
+      expect(table.opponents.sides, about).toEqual(seats === 2 ? [2] : [3, 1]);
+      const all = [table.ours.rect, table.opponents.rect, table.piles];
       all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(overlap(a, b), about).toBe(false)));
       const seen = turn % 2 === 0 ? plan : {
         x: plan.x + (plan.width - plan.height) / 2, y: plan.y + (plan.height - plan.width) / 2, width: plan.height, height: plan.width,
@@ -112,6 +115,13 @@ test.each(screens)('%s: em terceira pessoa, cada um tem o próprio lugar, de qua
       for (const rect of all) expectInside(seen, rect, about);
       // Cada mão fica sempre no mesmo ponto do tampo.
       const still = outsideLayout(plan, size.cardWidth, seats);
+      for (const zone of ['ours', 'opponents'] as const) {
+        const { x, y, width, height } = table[zone].rect;
+        const point = turnPoint({ x: x + width / 2, y: y + height / 2 }, plan, -turn);
+        const original = still[zone].rect;
+        expect(point.x, about).toBeCloseTo(original.x + original.width / 2);
+        expect(point.y, about).toBeCloseTo(original.y + original.height / 2);
+      }
       for (const [side, hand] of Object.entries(table.hands)) {
         const spot = turnPoint(hand, plan, -turn);
         const { x, y } = still.hands[Number(side) as 0]!;
@@ -122,12 +132,12 @@ test.each(screens)('%s: em terceira pessoa, cada um tem o próprio lugar, de qua
   }
 });
 
-test.each(screens)('%s: em terceira pessoa, os jogos cabem no lugar de cada um', (_, size) => {
+test.each(screens)('%s: em terceira pessoa, os jogos cabem nas duas zonas', (_, size) => {
   const plan = tablePlan(areaOf(size));
-  for (const seats of [2, 4]) {
+  for (const seats of [2, 3, 4]) {
     for (const turn of [0, 1]) {
-      const { ours, rivals } = outsideLayout(plan, size.cardWidth, seats, turn);
-      for (const { melds } of [ours, ...rivals]) {
+      const { ours, opponents } = outsideLayout(plan, size.cardWidth, seats, turn);
+      for (const { melds } of [ours, opponents]) {
         expectMelds([7, 4, 3], melds, size.cardWidth, 'compact', `${seats} jogadores, ${turn} quartos`);
       }
     }
@@ -188,8 +198,8 @@ test('reduzidas, em uma parte estreita da mesa os jogos ficam em colunas', () =>
 });
 
 test('quem tem jogos maiores ganha mais espaço no celular em pé', () => {
-  const { ours, rivals } = tableLayout(screens[0][1], {
-    seats: 4, rivals: [[3]], ours: [13, 12, 3], style: 'columns',
+  const { ours, opponents } = tableLayout(screens[0][1], {
+    seats: 4, opponents: [3], ours: [13, 12, 3], style: 'columns',
   });
-  expect(ours.rect.height).toBeGreaterThan(rivals[0]!.rect.height);
+  expect(ours.rect.height).toBeGreaterThan(opponents.rect.height);
 });
