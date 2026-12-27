@@ -154,6 +154,7 @@ O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcad
 
 - 2 ou 3 jogadores, cada um por si, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
 - Na vez, compre uma carta da pilha de compra ou pegue toda a pilha de descarte. Você pode baixar jogos antes de descartar uma carta.
+- **Primeira compra da rodada**. Quem começa decide na hora se fica com a primeira carta ou se a coloca no descarte e compra outra. Depois dessa decisão, a jogada segue normalmente.
 - **Pilha de descarte** ⚙. No descarte aberto, todas as cartas ficam à vista e você pode pegar a pilha inteira. Se havia uma única carta, ela não pode voltar para a pilha na mesma vez. No descarte fechado, você só pode pegar a pilha se usar a carta do topo imediatamente em um jogo.
 - Jogos: sequências de 3 ou mais do mesmo naipe, com o ás em qualquer ponta ou nas duas, e trincas ⚙, que podem repetir naipe. Os parceiros completam os jogos um do outro.
 - Curingas: os 2 e, se a mesa quiser, os coringas ⚙. Um jogo aceita vários ⚙, desde que tenha uma carta que não seja curinga. O 2 do próprio naipe no lugar dele não conta como curinga. Quando o jogo cresce, os curingas mudam de lugar se precisar.

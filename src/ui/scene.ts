@@ -242,11 +242,14 @@ export function createFront(card: Card): HTMLElement {
     );
   }
   const suit = suitOf(card);
+  const rank = rankOf(card);
   const color = suit === 'H' || suit === 'D' ? 'red' : 'black';
-  return h(
+  const front = h(
     'span',
     { className: `side front ${color}` },
-    h('span', { className: 'index' }, h('b', {}, rankOf(card)), h('i', {}, SUIT_SYMBOL[suit])),
+    h('span', { className: 'index' }, h('b', {}, rank), h('i', {}, SUIT_SYMBOL[suit])),
     h('span', { className: 'art' }, picture(artUrl(card))),
   );
+  front.dataset.rank = rank;
+  return front;
 }

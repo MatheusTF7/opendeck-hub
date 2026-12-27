@@ -63,6 +63,51 @@ describe('buraco', () => {
     for (const card of hidden) expect(seen).not.toContain(`"${card}"`);
   });
 
+  test('quem começa decide se fica com a primeira carta antes de jogar', () => {
+    const state = table('4S 5S KD', { phase: 'draw', stock: cards('8C 6S') });
+    act(state, 1, { type: 'draw' });
+    expect(buraco.viewFor(state, 1)).toMatchObject({ phase: 'chooseDraw', openingDraw: '6S' });
+    expect(buraco.viewFor(state, 0)).toMatchObject({ phase: 'chooseDraw', openingDraw: null, canTakePile: false });
+    expect(() => act(state, 0, { type: 'redraw' })).toThrow('vez');
+    expect(() => act(state, 1, { type: 'draw' })).toThrow();
+    expect(() => act(state, 1, { type: 'meld', cards: cards('4S 5S 6S') })).toThrow();
+    expect(() => act(state, 1, { type: 'discard', card: 'KD' })).toThrow();
+
+    act(state, 1, { type: 'keepDraw' });
+    expect(state).toMatchObject({ phase: 'play', openingDraw: null, stock: ['8C'], pile: [] });
+    expect(() => act(state, 1, { type: 'redraw' })).toThrow();
+    act(state, 1, { type: 'meld', cards: cards('4S 5S 6S') });
+    expect(() => act(state, 1, { type: 'redraw' })).toThrow();
+  });
+
+  test('troca a primeira carta uma vez e só ela vai para o descarte', () => {
+    const state = table('KD 9C', { phase: 'draw', stock: cards('8C 6H 4S') });
+    act(state, 1, { type: 'draw' });
+    const [drew] = act(state, 1, { type: 'redraw' });
+    expect(drew).toEqual({ type: 'drew', seat: 1, card: '6H', replaced: true });
+    expect(buraco.eventFor(drew!, 2)).toMatchObject({ card: null, replaced: true });
+    expect(state).toMatchObject({ phase: 'play', turn: 1, openingDraw: null, pile: ['4S'], stock: ['8C'] });
+    expect(state.hands[1]).toEqual(cards('KD 9C 6H'));
+    expect(() => act(state, 1, { type: 'redraw' })).toThrow();
+    expect(() => act(state, 1, { type: 'take' })).toThrow();
+    act(state, 1, { type: 'discard', card: 'KD' });
+    act(state, 2, { type: 'draw' });
+    expect(state).toMatchObject({ phase: 'play', turn: 2, openingDraw: null });
+  });
+
+  test('a escolha vale para quem abre cada rodada e exige outra carta no monte', () => {
+    const state = table('KD', { phase: 'roundOver' });
+    act(state, 0, { type: 'nextRound' });
+    expect(state).toMatchObject({ round: 2, turn: 2 });
+    const opening = structuredClone(state);
+    act(state, 2, { type: 'draw' });
+    expect(state.phase).toBe('chooseDraw');
+
+    opening.stock = cards('8C');
+    act(opening, 2, { type: 'draw' });
+    expect(opening).toMatchObject({ phase: 'play', openingDraw: null, stock: [] });
+  });
+
   test('baixa jogos, e o parceiro completa', () => {
     const state = table('4S 5S 6S KD 9C');
     act(state, 1, { type: 'meld', cards: cards('5S 4S 6S') });
@@ -347,7 +392,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
   });
 
   test('posso bater? sim: bate, ou não, como quiser', () => {
-    const state = play('4S 5S 6S KD 9C', { phase: 'draw', stock: cards('3H 8C') });
+    const state = play('4S 5S 6S KD 9C', { phase: 'draw', stock: cards('3H 8C'), pile: cards('4D') });
     expect(buraco.viewFor(state, 1).canAsk).toBe(true);
     expect(act(state, 1, { type: 'ask' })).toEqual([{ type: 'asked', seat: 1, late: false }]);
     expect(() => act(state, 1, { type: 'draw' })).toThrow('Espere');
@@ -475,6 +520,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
 /** Jogador simples: baixa tudo o que achar e descarta ao acaso. Só usa a visão do lugar. */
 function choose(view: BuracoView, rng: ReturnType<typeof seedFrom>): unknown[] {
   const { hand } = view;
+  if (view.phase === 'chooseDraw') return [{ type: nextInt(rng, 2) ? 'keepDraw' : 'redraw' }];
   if (view.canAsk && nextInt(rng, 5) === 0) return [{ type: 'ask' }];
   const options: unknown[] = [];
   if (view.phase === 'draw') {

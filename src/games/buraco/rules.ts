@@ -106,7 +106,7 @@ export interface RoundResult {
   teams: PerTeam<TeamResult>;
 }
 
-export type Phase = 'draw' | 'play' | 'roundOver' | 'gameOver';
+export type Phase = 'draw' | 'chooseDraw' | 'play' | 'roundOver' | 'gameOver';
 
 /** A pergunta "Posso bater?" ao parceiro, uma por vez: sem resposta ainda, ou a resposta. */
 export type Asked = 'waiting' | 'yes' | 'no';
@@ -121,6 +121,8 @@ export interface BuracoState {
   /** A última carta é a de cima, no monte e no lixo. */
   stock: Card[];
   pile: Card[];
+  /** Primeira compra da rodada, enquanto quem abriu a rodada decide se fica com ela. */
+  openingDraw: Card | null;
   /** Os que ainda não foram pegos. */
   mortos: Card[][];
   hands: Card[][];
@@ -152,6 +154,8 @@ export interface BuracoState {
 
 export type BuracoAction =
   | { type: 'draw' }
+  | { type: 'keepDraw' }
+  | { type: 'redraw' }
   /** Com o lixo fechado, `cards` e a carta de cima formam um jogo novo ou entram no jogo `meld`. */
   | { type: 'take'; cards?: Card[]; meld?: number }
   /** Baixa um jogo novo ou, com `meld`, acrescenta a um da própria dupla. */
@@ -169,7 +173,8 @@ export type BuracoAction =
 export type BuracoEvent =
   | { type: 'roundStarted'; dealer: Seat }
   /** `card` é null para quem não pode vê-la. */
-  | { type: 'drew'; seat: Seat; card: Card | null }
+  | { type: 'drew'; seat: Seat; card: Card | null; replaced?: true }
+  | { type: 'keptDraw'; seat: Seat }
   | { type: 'tookPile'; seat: Seat; cards: Card[] }
   | { type: 'melded'; seat: Seat; meld: number; cards: Card[]; canasta: boolean }
   /** Saiu do emburricado, com `points` na mesa. */
@@ -206,6 +211,8 @@ export interface BuracoView
   pileCount: number;
   hand: Card[];
   handCounts: number[];
+  /** Só quem comprou pode ver a carta enquanto decide. */
+  openingDraw: Card | null;
   canTakePile: boolean;
   /** Pode perguntar ao parceiro se bate. */
   canAsk: boolean;
@@ -293,6 +300,7 @@ function startRound(state: BuracoState): BuracoEvent[] {
   state.mortos = Array.from({ length: mortoCount }, () => deck.splice(-mortoSize));
   state.stock = deck;
   state.pile = [];
+  state.openingDraw = null;
   state.melds = perTeam(seats, () => []);
   state.tookMorto = perTeam(seats, () => false);
   state.buried = perTeam(seats, (team) => buried && state.score[team]! >= target / 2);
@@ -429,8 +437,31 @@ function draw(state: BuracoState, seat: Seat): BuracoEvent[] {
   const card = state.stock.pop()!;
   state.hands[seat]!.push(card);
   state.fresh = !state.laid[seat];
-  state.phase = 'play';
+  // Depois da primeira vez, só se chega à compra após um descarte.
+  const canReplace = state.pile.length === 0 && state.stock.length > 0;
+  state.openingDraw = canReplace ? card : null;
+  state.phase = canReplace ? 'chooseDraw' : 'play';
   return [{ type: 'drew', seat, card }];
+}
+
+function keepDraw(state: BuracoState, seat: Seat): BuracoEvent[] {
+  requireTurn(state, seat, 'chooseDraw', 'A escolha da primeira carta já passou');
+  state.openingDraw = null;
+  state.phase = 'play';
+  return [{ type: 'keptDraw', seat }];
+}
+
+function redraw(state: BuracoState, seat: Seat): BuracoEvent[] {
+  requireTurn(state, seat, 'chooseDraw', 'Só é possível trocar a primeira compra da rodada');
+  const first = state.openingDraw;
+  const card = state.stock.at(-1);
+  if (!first || !card) throw new RuleError('Não há carta para trocar');
+  state.stock.pop();
+  state.pile.push(first);
+  state.hands[seat] = [...without(state.hands[seat]!, [first]), card];
+  state.openingDraw = null;
+  state.phase = 'play';
+  return [{ type: 'drew', seat, card, replaced: true }];
 }
 
 function takePile(state: BuracoState, seat: Seat, rawCards: unknown, meld: unknown): BuracoEvent[] {
@@ -641,6 +672,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       turn: 0,
       stock: [],
       pile: [],
+      openingDraw: null,
       mortos: [],
       hands: [],
       melds: [],
@@ -670,6 +702,10 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
     switch (type) {
       case 'draw':
         return draw(draft, seat);
+      case 'keepDraw':
+        return keepDraw(draft, seat);
+      case 'redraw':
+        return redraw(draft, seat);
       case 'take':
         return takePile(draft, seat, cards, meld);
       case 'meld':
@@ -721,6 +757,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       pileCount: pile.length,
       hand,
       handCounts: state.hands.map((cards) => cards.length),
+      openingDraw: phase === 'chooseDraw' && state.turn === seat ? state.openingDraw ?? null : null,
       melds: state.melds,
       tookMorto: state.tookMorto,
       buried: state.buried,
