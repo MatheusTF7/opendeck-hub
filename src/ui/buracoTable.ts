@@ -17,7 +17,7 @@ import {
 } from '../games/buraco/rules';
 import { readSaved, writeSaved } from '../net/storage';
 import { BaseTable, handKey, type Geometry, type HandPose, type TableView } from './baseTable';
-import { arenaBuraco, arenaBuracoPiles, arenaSlots, isArenaWide } from './arenaLayout';
+import { arenaBuraco, arenaBuracoPiles, arenaBuracoSlots, isArenaWide } from './arenaLayout';
 import { BuracoInspector, meldName } from './buracoInspector';
 import {
   cameraOver,
@@ -110,6 +110,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private readonly tags = h('div', { className: 'tags' });
   private readonly roundCounter = h('span', { className: 'round-counter' });
   private readonly announcement = h('span', { className: 'banner buraco-announcement', hidden: true });
+  private announcementTimer: ReturnType<typeof setTimeout> | undefined;
+  private narratedTurn: { seat: Seat; round: number } | null = null;
   private readonly rim = h('div', { className: 'rim' });
   private readonly directionArrows = h('div', { className: 'play-direction', role: 'img', innerHTML: DIRECTION_ARROWS });
   private readonly zones = [createZone(), createZone()] as const;
@@ -191,6 +193,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.cameraEvents.abort();
     cancelAnimationFrame(this.spin);
     clearTimeout(this.moving);
+    this.clearAnnouncement();
     super.close();
   }
 
@@ -287,11 +290,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     super.refresh();
     this.inspector.refresh();
     this.drawPreview();
+    this.narrateTurn();
   }
 
   // ---- Animações ----
 
   protected async play(events: BuracoEvent[]): Promise<void> {
+    this.clearAnnouncement();
     this.source = null;
     this.incoming = null;
     // Quem está escolhendo cartas enquanto outro joga não perde a escolha.
@@ -347,16 +352,21 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           await this.layout(420);
           await this.pause(300);
           break;
-        case 'melded':
+        case 'melded': {
           this.source = event.seat;
           if (event.seat !== final.seat) event.cards.forEach((card) => this.recent.add(card));
           if (emptied) await this.stage(final, this.beforeMorto(final, event.seat));
           else await this.layout(420);
-          if (event.canasta) await this.announce(`${this.name(event.seat)} fechou uma canastra!`, 900);
+          const meld = final.melds[this.teamAt(event.seat)]?.[event.meld];
+          if (event.canasta) await this.announceCentered(`${this.name(event.seat)} fechou uma canastra!`);
+          else if (meld?.cards.length === 6) {
+            await this.announceCentered(`${this.name(event.seat)} fez um jogo de seis cartas!`);
+          }
           break;
+        }
         case 'opened':
           this.drawTable();
-          await this.announce(`${this.name(event.seat)} saiu do emburricado com ${event.points} pontos!`, 1_500);
+          await this.announceCentered(`${this.name(event.seat)} saiu do emburricado com ${event.points} pontos!`);
           break;
         case 'pickedUp':
           this.drawTable();
@@ -390,7 +400,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           else await this.layout(380);
           break;
         case 'tookMorto':
-          this.status.textContent = `${this.name(event.seat)} pegou uma mão de reserva`;
+          this.showAnnouncement(`${this.name(event.seat)} pegou o morto!`, 1_300);
           this.incoming = {
             seat: event.seat,
             keys: Array.from({ length: final.handCounts[event.seat]! }, (_, card) =>
@@ -442,11 +452,36 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private async announceCentered(text: string): Promise<void> {
     if (this.closed) return;
     this.status.textContent = '';
-    this.announcement.hidden = false;
-    this.announcement.textContent = text;
+    this.showAnnouncement(text, 1_800);
     await this.pause(1_800);
+  }
+
+  private clearAnnouncement(): void {
+    clearTimeout(this.announcementTimer);
     this.announcement.hidden = true;
     this.announcement.textContent = '';
+  }
+
+  private showAnnouncement(text: string, ms: number): void {
+    if (this.closed) return;
+    clearTimeout(this.announcementTimer);
+    this.announcement.textContent = text;
+    this.announcement.hidden = false;
+    this.announcementTimer = setTimeout(() => this.clearAnnouncement(), ms);
+  }
+
+  private narrateTurn(): void {
+    const seat = this.waitingFor(this.view);
+    const { round, asked } = this.view;
+    if (seat === null) {
+      this.narratedTurn = null;
+      this.clearAnnouncement();
+      return;
+    }
+    if (this.narratedTurn?.seat === seat && this.narratedTurn.round === round) return;
+    this.narratedTurn = { seat, round };
+    const name = this.name(seat);
+    this.showAnnouncement(asked === 'waiting' ? `${name} vai responder ao parceiro` : `Vez de ${name}`, 1_400);
   }
 
   /** No começo da rodada, cada dupla emburricada é avisada para todos. */
@@ -1199,7 +1234,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           { seats, ours: sizes([this.team]), opponents: sizes(this.teams.slice(1)), style: this.meldStyle },
         ));
     this.piles = arenaGeometry
-      ? arenaBuracoPiles(table.piles, cardWidth, view.pile.length, view.closedPile)
+      ? arenaBuracoPiles(table.piles, cardWidth, view.pile.length, view.closedPile, view.mortos.some((count) => count > 0))
       : layPiles(table.piles, cardWidth, view.pile.length, view.mortoCount > 0, view.closedPile, table.pilesGap);
 
     classList.toggle('settled', !first);
@@ -1547,11 +1582,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const discard = !this.concealed && !this.busy ? this.pileDiscard : null;
     const laid = this.piles!;
     const { scale, mortoScale, stock, mortos } = laid;
-    const slots = arena ? arenaSlots(this.table!.piles, 3) : null;
+    const reserveCount = view.mortos.filter((count) => count > 0).length;
+    const slots = arena ? arenaBuracoSlots(this.table!.piles, reserveCount > 0) : null;
     if (slots) this.drawArenaSlots([
-      { rect: slots[0]!, text: `Compra · ${view.stockCount}`, active: active && view.stockCount > 0 },
-      { rect: slots[1]!, text: `Mortos · ${view.mortos.filter((count) => count > 0).length}` },
-      { rect: slots[2]!, text: view.pile.length > 0 || discard ? '' : 'Descarte · 0', active: Boolean(discard) || (active && view.canTakePile) },
+      { rect: slots.stock, text: `Compra · ${view.stockCount}`, active: active && view.stockCount > 0 },
+      ...(slots.mortos ? [{ rect: slots.mortos, text: `Mortos · ${reserveCount}` }] : []),
+      { rect: slots.discard, text: view.pile.length > 0 || discard ? '' : 'Descarte · 0', active: Boolean(discard) || (active && view.canTakePile) },
     ]);
     const w = cardWidth * scale;
     const placements: Placement[] = [];
@@ -1604,7 +1640,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         ariaLabel: ending ? `Encerrar sem sair e descartar ${cardName(discard)}` : `Descartar ${cardName(discard)} na pilha`,
         onclick: () => this.tap(PILE_TAP),
       }, h('span', {}, ending ? 'Encerrar sem sair' : `Descarte · ${view.pileCount}`));
-      this.position(target, slots?.[2] ?? laid.pileRect);
+      this.position(target, slots?.discard ?? laid.pileRect);
       this.tags.append(target);
     } else if (view.pile.length > 0) {
       const { x, y, width, height } = laid.pileRect;
@@ -1612,7 +1648,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       all.append(h('span', {}, `Descarte · ${view.pileCount}`));
       all.ariaLabel = `Ver a pilha de descarte (${view.pileCount} ${view.pileCount === 1 ? 'carta' : 'cartas'})`;
       Object.assign(all.style, slots
-        ? { left: `${x + width / 2}px`, top: `${slots[2]!.y + slots[2]!.height}px` }
+        ? { left: `${x + width / 2}px`, top: `${slots.discard.y + slots.discard.height}px` }
         : { left: `${x + width}px`, top: `${y + height}px` });
       this.tags.append(all);
     }

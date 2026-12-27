@@ -42,8 +42,13 @@ export function arenaBuraco(area: Rect, cardWidth: number, seats: number, wide: 
   };
 }
 
-export function arenaBuracoPiles(area: Rect, cardWidth: number, count: number, closed: boolean): LaidPiles {
-  const [stock, mortos, discard] = arenaSlots(area, 3) as [Rect, Rect, Rect];
+export function arenaBuracoSlots(area: Rect, hasMortos: boolean) {
+  const slots = arenaSlots(area, hasMortos ? 3 : 2);
+  return { stock: slots[0]!, mortos: hasMortos ? slots[1] : undefined, discard: slots.at(-1)! };
+}
+
+export function arenaBuracoPiles(area: Rect, cardWidth: number, count: number, closed: boolean, hasMortos: boolean): LaidPiles {
+  const { stock, mortos, discard } = arenaBuracoSlots(area, hasMortos);
   const scale = Math.max(0.1, Math.min((stock.width - 12) * 0.64 / cardWidth, (stock.height - 27) / (cardWidth * 1.4), 1));
   const width = cardWidth * scale;
   const step = width * 0.31;
@@ -52,7 +57,7 @@ export function arenaBuracoPiles(area: Rect, cardWidth: number, count: number, c
   return {
     scale,
     stock: slotCenter(stock),
-    mortos: slotCenter(mortos),
+    mortos: slotCenter(mortos ?? stock),
     mortoScale: scale * 0.65,
     pile: Array.from({ length: count }, (_, i) => ({
       x: center.x + (Math.max(i - (count - visible), 0) - (visible - 1) / 2) * step,
