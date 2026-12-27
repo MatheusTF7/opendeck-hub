@@ -1,11 +1,13 @@
-import type { Card } from '../core/cards';
+import { isJoker, suitOf, type Card } from '../core/cards';
 import {
   artUrl, backs, backUrl, chooseBack, chooseDeck, chooseReducedHand,
   currentBack, currentDeck, decks, hasReducedHand, type ArtOption,
 } from './cardArt';
 import { h } from './dom';
+import { cardText } from './scene';
 
 let pickers = 0;
+const MINI = { id: 'mini', label: 'Mini' };
 
 /** Aparência do baralho, só para este aparelho. `sample` são as cartas da amostra. */
 export function deckFields(sample: readonly Card[], onChange?: () => void): HTMLElement[] {
@@ -14,15 +16,15 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
   const refresh = () => {
     const [deck, back] = [currentDeck(), currentBack()];
     credit.textContent = `Cartas: ${deck.credit}. Verso: ${back.credit}.`;
+    for (const input of backOptions.querySelectorAll('input')) input.checked = input.value === back.id;
   };
-  refresh();
-  const choices = (
+  const choices = <Option extends { id: string; label: string }>(
     id: string,
     label: string,
-    options: readonly ArtOption[],
-    current: ArtOption,
-    choose: (option: ArtOption) => void,
-    pictures: (option: ArtOption) => string[],
+    options: readonly Option[],
+    current: Option,
+    choose: (option: Option) => void,
+    pictures: (option: Option) => HTMLElement[],
   ) =>
     h(
       'fieldset',
@@ -33,7 +35,7 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
           'label',
           { className: 'option' },
           h('input', {
-            type: 'radio', name: `${group}-${id}`, checked: option === current,
+            type: 'radio', name: `${group}-${id}`, value: option.id, checked: option === current,
             onchange: () => {
               choose(option);
               refresh();
@@ -41,26 +43,29 @@ export function deckFields(sample: readonly Card[], onChange?: () => void): HTML
             },
           }),
           // lazy: as amostras só são baixadas quando a pessoa abre a escolha.
-          h('span', { className: 'sample' }, ...pictures(option).map((src) => h('img', { loading: 'lazy', alt: '', src }))),
+          h('span', { className: 'sample', ariaHidden: 'true' }, ...pictures(option)),
           h('b', {}, option.label),
         ),
       ),
     );
-  const reduced = h('input', {
-    type: 'checkbox', name: 'reduced-hand', checked: hasReducedHand(),
-    onchange: () => {
-      chooseReducedHand(reduced.checked);
-      onChange?.();
+  const picture = (src: string) => h('img', { loading: 'lazy', alt: '', src });
+  const backOptions = choices('back', 'Verso', backs, currentBack(), chooseBack, (option) => [picture(backUrl(option))]);
+  const deckOptions = choices<ArtOption | typeof MINI>(
+    'deck', 'Cartas', [...decks, MINI], hasReducedHand() ? MINI : currentDeck(),
+    (option) => {
+      if ('credit' in option) chooseDeck(option);
+      else chooseReducedHand(true);
     },
-  });
-  reduced.setAttribute('role', 'switch');
+    (option) => sample.map((card) => {
+      if ('credit' in option) return picture(artUrl(card, option));
+      const red = !isJoker(card) && (suitOf(card) === 'H' || suitOf(card) === 'D');
+      return h('span', { className: red ? 'mini-sample red' : 'mini-sample' }, cardText(card));
+    }),
+  );
+  refresh();
   return [
-    choices('deck', 'Cartas', decks, currentDeck(), chooseDeck, (option) => sample.map((card) => artUrl(card, option))),
-    h('label', { className: 'switch' },
-      h('span', {}, h('b', {}, 'Cartas da mão reduzidas'), h('small', {}, 'Mostra só o valor e o naipe.')),
-      reduced,
-    ),
-    choices('back', 'Verso', backs, currentBack(), chooseBack, (option) => [backUrl(option)]),
+    deckOptions,
+    backOptions,
     h('p', { className: 'credit' }, 'Só muda neste aparelho.'),
     credit,
   ];

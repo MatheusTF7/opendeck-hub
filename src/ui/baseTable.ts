@@ -14,6 +14,7 @@ import type { GameTable, TablePort } from './table';
 import { checkField, leaveFullscreen, tableMenu } from './tableMenu';
 
 export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
+const REVEAL_HAND = 'reveal-hand';
 
 export type TableView = 'classic' | 'outside' | 'fixed' | 'arena';
 const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3D', fixed: '2.5D', arena: 'Arena' };
@@ -193,7 +194,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   protected createScene(): CardScene {
     const scene = new CardScene(
-      (id) => this.tap(id),
+      (id) => id === REVEAL_HAND ? this.revealHand() : this.tap(id),
       (id, at) => this.drag(id, at),
       (dropped) => this.release(dropped),
     );
@@ -467,10 +468,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   protected revealButton(): HTMLButtonElement {
-    return this.button('Ver minhas cartas', () => {
-      this.concealed = false;
-      this.refresh();
-    });
+    return this.button('Ver minhas cartas', () => this.revealHand());
+  }
+
+  private revealHand(): void {
+    if (!this.concealed || this.busy) return;
+    this.concealed = false;
+    this.refresh();
   }
 
   // ---- A mão ----
@@ -843,6 +847,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
           rotation,
           scale,
           ...(card && { look: cardLook, tap: card, index: 'corner' as const }),
+          ...(own && this.concealed && !this.busy && { tap: REVEAL_HAND, label: 'Ver minhas cartas' }),
           ...(dealt && { delay: dealt.delay }),
         };
         if (dragged?.lifted) {

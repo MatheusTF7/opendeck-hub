@@ -35,15 +35,17 @@ const pick = (options: readonly ArtOption[], id: string | null) =>
 
 /** Vale só para este aparelho; os outros jogadores veem o baralho que escolheram. */
 let deck = pick(decks, readSaved('deck'));
-let back = pick(backs, readSaved('back'));
+const savedBack = readSaved('back');
+let back = backs.find(({ id }) => id === savedBack);
 let reducedHand = readSaved('reduced-hand') === 'on';
 
 export const currentDeck = () => deck;
-export const currentBack = () => back;
+export const currentBack = () => back ?? backs[reducedHand ? 1 : 0]!;
 export const hasReducedHand = () => reducedHand;
 export function chooseDeck(option: ArtOption): void {
   deck = option;
   writeSaved('deck', option.id);
+  chooseReducedHand(false);
 }
 export function chooseBack(option: ArtOption): void {
   back = option;
@@ -65,7 +67,7 @@ function fileUrl(path: string): string {
 }
 
 export const isRedJoker = (card: Card) => card.startsWith('X1');
-export const backUrl = (option = back) => fileUrl(`backs/${option.id}`);
+export const backUrl = (option = currentBack()) => fileUrl(`backs/${option.id}`);
 
 export function artUrl(card: Card, option = deck): string {
   if (isJoker(card)) return fileUrl(`backs/joker-${isRedJoker(card) ? 'red' : 'black'}`);

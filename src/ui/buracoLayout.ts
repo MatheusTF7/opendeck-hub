@@ -91,7 +91,6 @@ export interface TableContent {
   ours: readonly number[];
   opponents: readonly number[];
   style: MeldStyle;
-  showOtherHands?: boolean;
 }
 
 const MARGIN = 6;
@@ -121,36 +120,28 @@ export function tableLayout(size: TableSize, content: TableContent): TableLayout
   const strip = height < LOW ? 30 : 38;
   const scale = Math.min(0.36, (strip - 8) / (cardWidth * 1.4));
   const backWidth = cardWidth * scale;
-  const backHeight = backWidth * 1.4;
-  const compact = width < 360 ? 8 : 14;
+  const spread = width < 360 ? 8 : 14;
   const horizontal = isWide(width, height);
-  // Em telas muito baixas com faixas empilhadas, a mão continua junto ao nome.
-  const handRoom = content.showOtherHands && (horizontal || height > VERY_LOW) ? backHeight + 8 : 0;
   const pills: TableLayout['pills'] = {};
   const hands: TableLayout['hands'] = {};
   const sit = (side: Side, x: number, y: number, maxWidth: number) => {
-    const margin = handRoom > 0 ? 8 : 56;
-    const spread = content.showOtherHands
-      ? Math.max(compact, Math.min(backWidth * 4.5, maxWidth - backWidth - margin))
-      : compact;
     const held = backWidth + spread;
-    pills[side] = { x, y, maxWidth, inset: handRoom > 0 ? 0 : held + 10 };
-    const handY = handRoom > 0 ? y + strip / 2 + 4 + backHeight / 2 : y;
-    hands[side] = { x: x + 6 + held / 2, y: handY, rotation: 0, scale, spread };
+    pills[side] = { x, y, maxWidth, inset: held + 10 };
+    hands[side] = { x: x + 6 + held / 2, y, rotation: 0, scale, spread };
   };
-  const people = { pills, hands, handRoom };
+  const people = { pills, hands };
   return horizontal ? wide(size, content, strip, sit, people) : tall(size, content, strip, sit, people);
 }
 
 type Sit = (side: Side, x: number, y: number, maxWidth: number) => void;
-type People = Pick<TableLayout, 'pills' | 'hands'> & { handRoom: number };
+type People = Pick<TableLayout, 'pills' | 'hands'>;
 
 function wide(
   { width, height, cardWidth, handHeight }: TableSize,
   { seats }: TableContent,
   strip: number,
   sit: Sit,
-  { pills, hands, handRoom }: People,
+  { pills, hands }: People,
 ): TableLayout {
   const low = height <= VERY_LOW;
   const pileHeight = cardWidth * 1.4 * (low ? 0.84 : 0.72);
@@ -160,7 +151,7 @@ function wide(
   rim.height = bottom - rim.y;
   const inner = { x: rim.x + RIM, y: rim.y + RIM, width: rim.width - 2 * RIM, height: rim.height - 2 * RIM };
   const y = inner.y + strip / 2 + 4;
-  const meldTop = Math.max(top, y + strip / 2 + handRoom) + 19;
+  const meldTop = Math.max(top, y + strip / 2) + 19;
   const field = (x: number, sides: readonly Side[]): Field => {
     const rect = { x, y: inner.y, width: inner.width / 2, height: inner.height };
     return { rect, melds: inset(rect, meldTop - inner.y), sides };
@@ -190,7 +181,7 @@ function tall(
   content: TableContent,
   strip: number,
   sit: Sit,
-  { pills, hands, handRoom }: People,
+  { pills, hands }: People,
 ): TableLayout {
   const { seats } = content;
   const full = { x: MARGIN, width: width - 2 * MARGIN };
@@ -198,7 +189,7 @@ function tall(
   const bottom = height - handHeight - 88;
   const pilesHeight = cardWidth * 1.4 * (height < LOW ? 0.5 : 0.62) + 14;
   const room = bottom - top - pilesHeight;
-  const head = strip + 8 + handRoom;
+  const head = strip + 8;
   const share = room * split(content, full.width, room, head, cardWidth);
   const sides = meldSides(seats);
   const field = (rect: Rect, sides: readonly Side[]): Field => ({ rect, melds: inset(rect, head), sides });

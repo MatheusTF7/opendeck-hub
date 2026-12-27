@@ -73,23 +73,20 @@ test.each(screens)('%s: nada se cobre e tudo cabe, com 2, 3 ou 4 jogadores', (_,
   }
 });
 
-test.each(screens)('%s: as mãos fechadas ficam abaixo dos nomes e fora dos jogos', (_, size) => {
+test.each(screens)('%s: as mãos compactas ficam junto aos nomes e fora dos jogos', (_, size) => {
   for (const seats of [2, 3, 4]) {
     const content = { seats, ours: [7], opponents: [3, 3], style: 'auto' as const };
     const compact = tableLayout(size, content);
-    const shown = tableLayout(size, { ...content, showOtherHands: true });
     for (const side of [1, 2, 3] as const) {
-      const hand = shown.hands[side];
+      const hand = compact.hands[side];
       if (!hand) continue;
-      const pill = shown.pills[side]!;
+      const pill = compact.pills[side]!;
       const cardWidth = hand.scale * size.cardWidth;
       const width = cardWidth + hand.spread;
       const height = cardWidth * 1.4;
       const row = { x: hand.x - width / 2, y: hand.y - height / 2, width, height };
-      const top = pill.y + shown.strip / 2;
-      expect(hand.spread).toBeGreaterThan(compact.hands[side]!.spread);
-      expectInside({ x: pill.x, y: top, width: pill.maxWidth, height: size.height - top }, row, `lugar ${side}`);
-      for (const { melds } of [shown.ours, shown.opponents]) expect(overlap(row, melds)).toBe(false);
+      expectInside({ x: pill.x, y: pill.y - compact.strip / 2, width: pill.inset, height: compact.strip }, row, `lugar ${side}`);
+      for (const { melds } of [compact.ours, compact.opponents]) expect(overlap(row, melds)).toBe(false);
     }
   }
 });
