@@ -89,6 +89,7 @@ export interface TableContent {
   /** Por adversário; com quatro, uma lista só. */
   rivals: readonly (readonly number[])[];
   style: MeldStyle;
+  showOtherHands?: boolean;
 }
 
 const MARGIN = 6;
@@ -127,27 +128,37 @@ export function tableLayout(size: TableSize, content: TableContent): TableLayout
   const { width, height, cardWidth } = size;
   const strip = height < LOW ? 30 : 38;
   const scale = Math.min(0.36, (strip - 8) / (cardWidth * 1.4));
-  const fan = width < 360 ? 8 : 14;
-  const held = cardWidth * scale + fan;
+  const backWidth = cardWidth * scale;
+  const backHeight = backWidth * 1.4;
+  const compact = width < 360 ? 8 : 14;
+  const horizontal = isWide(width, height);
+  // Em telas muito baixas com faixas empilhadas, a mão continua junto ao nome.
+  const handRoom = content.showOtherHands && (horizontal || height > VERY_LOW) ? backHeight + 8 : 0;
   const pills: TableLayout['pills'] = {};
   const hands: TableLayout['hands'] = {};
   const sit = (side: Side, x: number, y: number, maxWidth: number) => {
-    pills[side] = { x, y, maxWidth, inset: held + 10 };
-    hands[side] = { x: x + 6 + held / 2, y, rotation: 0, scale, spread: fan };
+    const margin = handRoom > 0 ? 8 : 56;
+    const spread = content.showOtherHands
+      ? Math.max(compact, Math.min(backWidth * 4.5, maxWidth - backWidth - margin))
+      : compact;
+    const held = backWidth + spread;
+    pills[side] = { x, y, maxWidth, inset: handRoom > 0 ? 0 : held + 10 };
+    const handY = handRoom > 0 ? y + strip / 2 + 4 + backHeight / 2 : y;
+    hands[side] = { x: x + 6 + held / 2, y: handY, rotation: 0, scale, spread };
   };
-  return isWide(width, height) ? wide(size, content, strip, sit, pills, hands) : tall(size, content, strip, sit, pills, hands);
+  const people = { pills, hands, handRoom };
+  return horizontal ? wide(size, content, strip, sit, people) : tall(size, content, strip, sit, people);
 }
 
 type Sit = (side: Side, x: number, y: number, maxWidth: number) => void;
-type People = Pick<TableLayout, 'pills' | 'hands'>;
+type People = Pick<TableLayout, 'pills' | 'hands'> & { handRoom: number };
 
 function wide(
   { width, height, cardWidth, handHeight }: TableSize,
   { seats }: TableContent,
   strip: number,
   sit: Sit,
-  pills: People['pills'],
-  hands: People['hands'],
+  { pills, hands, handRoom }: People,
 ): TableLayout {
   const low = height <= VERY_LOW;
   const pileHeight = cardWidth * 1.4 * (low ? 0.84 : 0.72);
@@ -156,11 +167,12 @@ function wide(
   const rim = { x: MARGIN, y: MARGIN + pileHeight * 0.32, width: width - 2 * MARGIN, height: 0 };
   rim.height = bottom - rim.y;
   const inner = { x: rim.x + RIM, y: rim.y + RIM, width: rim.width - 2 * RIM, height: rim.height - 2 * RIM };
+  const y = inner.y + strip / 2 + 4;
+  const meldTop = handRoom > 0 ? Math.max(top, y + strip / 2 + 4 + handRoom) : top;
   const field = (part: Pick<Rect, 'x' | 'width'>, ...sides: Side[]): Field => {
     const rect = { ...part, y: inner.y, height: inner.height };
-    return { rect, melds: inset(rect, top - inner.y), sides };
+    return { rect, melds: inset(rect, meldTop - inner.y), sides };
   };
-  const y = inner.y + strip / 2 + 4;
   const pileRow = { y: MARGIN, height: pileHeight };
   const base = { wide: true, strip, rim, pills, hands };
   if (seats === 2) {
@@ -198,8 +210,7 @@ function tall(
   content: TableContent,
   strip: number,
   sit: Sit,
-  pills: People['pills'],
-  hands: People['hands'],
+  { pills, hands, handRoom }: People,
 ): TableLayout {
   const { seats } = content;
   const full = { x: MARGIN, width: width - 2 * MARGIN };
@@ -207,7 +218,7 @@ function tall(
   const bottom = height - handHeight - 88;
   const pilesHeight = cardWidth * 1.4 * (height < LOW ? 0.5 : 0.62) + 14;
   const room = bottom - top - pilesHeight;
-  const head = strip + 8;
+  const head = strip + 8 + handRoom;
   const columns = seats === 3
     ? [{ x: full.x, width: full.width / 2 - 3 }, { x: full.x + full.width / 2 + 3, width: full.width / 2 - 3 }]
     : [full];

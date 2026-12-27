@@ -554,6 +554,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return this.tableView === 'outside';
   }
 
+  protected override get canShowOtherHands(): boolean {
+    return !this.outside;
+  }
+
   protected override tableViewChanged(previous: TableView): number {
     if (!this.outside && previous !== 'outside') return 0;
     cancelAnimationFrame(this.spin);
@@ -984,7 +988,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       ? outsideLayout(plan, cardWidth, seats, this.facing)
       : tableLayout(
           { width, height, cardWidth, handHeight },
-          { seats, ours: sizes(this.team), rivals: rivals.map(sizes), style: this.meldStyle },
+          { seats, ours: sizes(this.team), rivals: rivals.map(sizes), style: this.meldStyle, showOtherHands: this.showOtherHands },
         ));
     this.piles = arenaGeometry
       ? arenaBuracoPiles(table.piles, cardWidth, view.pile.length, view.closedPile)

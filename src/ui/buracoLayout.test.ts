@@ -71,6 +71,27 @@ test.each(screens)('%s: nada se cobre e tudo cabe, com 2, 3 ou 4 jogadores', (_,
   }
 });
 
+test.each(screens)('%s: as mãos fechadas ficam abaixo dos nomes e fora dos jogos', (_, size) => {
+  for (const seats of [2, 3, 4]) {
+    const content = { seats, ours: [7], rivals: seats === 3 ? [[3], [3]] : [[3]], style: 'auto' as const };
+    const compact = tableLayout(size, content);
+    const shown = tableLayout(size, { ...content, showOtherHands: true });
+    for (const side of [1, 2, 3] as const) {
+      const hand = shown.hands[side];
+      if (!hand) continue;
+      const pill = shown.pills[side]!;
+      const cardWidth = hand.scale * size.cardWidth;
+      const width = cardWidth + hand.spread;
+      const height = cardWidth * 1.4;
+      const row = { x: hand.x - width / 2, y: hand.y - height / 2, width, height };
+      const top = pill.y + shown.strip / 2;
+      expect(hand.spread).toBeGreaterThan(compact.hands[side]!.spread);
+      expectInside({ x: pill.x, y: top, width: pill.maxWidth, height: size.height - top }, row, `lugar ${side}`);
+      for (const { melds } of [shown.ours, ...shown.rivals]) expect(overlap(row, melds)).toBe(false);
+    }
+  }
+});
+
 const areaOf = ({ width, height, handHeight }: (typeof screens)[number][1]): Rect => {
   const lying = width > height;
   return { x: 6, y: lying ? 6 : 68, width: width - 12, height: height - handHeight - (lying ? 82 : 186) };
