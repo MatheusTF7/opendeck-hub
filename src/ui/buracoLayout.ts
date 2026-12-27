@@ -9,19 +9,20 @@ export interface Rect {
 }
 
 /** Como os jogos baixados aparecem. A escolha só vale neste aparelho. */
-export type MeldStyle = 'auto' | 'columns' | 'rows';
+export type MeldStyle = 'compact' | 'auto' | 'columns' | 'rows';
 
 export const MELD_STYLES: readonly { id: MeldStyle; label: string; about: string }[] = [
-  { id: 'auto', label: 'Automático', about: 'Colunas, ou linhas quando a tela for pequena' },
-  { id: 'columns', label: 'Colunas', about: 'Uma carta abaixo da outra' },
-  { id: 'rows', label: 'Linhas', about: 'Uma carta ao lado da outra' },
+  { id: 'compact', label: 'Reduzidas', about: 'Só o valor e o naipe de cada carta: cabe muito mais na mesa' },
+  { id: 'auto', label: 'Inteiras', about: 'Em colunas, ou em linhas quando a tela for pequena' },
+  { id: 'columns', label: 'Inteiras, em colunas', about: 'Uma carta abaixo da outra' },
+  { id: 'rows', label: 'Inteiras, em linhas', about: 'Uma carta ao lado da outra' },
 ];
 
 const STYLE_KEY = 'buraco-melds';
 
 export function currentMeldStyle(): MeldStyle {
   const saved = readSaved(STYLE_KEY);
-  return MELD_STYLES.find(({ id }) => id === saved)?.id ?? 'auto';
+  return MELD_STYLES.find(({ id }) => id === saved)?.id ?? 'compact';
 }
 
 export const chooseMeldStyle = (style: MeldStyle) => writeSaved(STYLE_KEY, style);
@@ -243,7 +244,8 @@ function split(
 ): number {
   const quality = (sizes: readonly number[], width: number, height: number) => {
     if (sizes.length === 0) return Infinity;
-    const { scale, visible } = packMelds(sizes, inset({ x: 0, y: 0, width, height }, head), card, style);
+    const { scale, visible, mini } = packMelds(sizes, inset({ x: 0, y: 0, width, height }, head), card, style);
+    if (mini) return scale * MINI[mini].text;
     return visible < 1 ? scale * 0.8 : scale;
   };
   let best = { share: 0.5, quality: 0 };
@@ -356,8 +358,24 @@ export function outsideLayout(plan: Rect, cardWidth: number, seats: number): Tab
 
 // ---- Jogos ----
 
+/**
+ * A carta reduzida só tem o valor e o naipe: um sobre o outro (`stack`), para jogos em linha,
+ * ou lado a lado (`strip`), para jogos em coluna.
+ */
+export type Mini = 'stack' | 'strip';
+
+/** Altura e tamanho da letra, em larguras de carta (ver style.css). */
+const MINI: Record<Mini, { ratio: number; text: number }> = {
+  stack: { ratio: 1.4, text: 0.76 },
+  strip: { ratio: 0.62, text: 0.5 },
+};
+
 export interface PackedMelds {
   scale: number;
+  /** null = cartas inteiras. */
+  mini: Mini | null;
+  /** Altura de cada carta, em larguras dela. */
+  ratio: number;
   columns: boolean;
   /** Parte da altura de cada carta que a linha de baixo não cobre. */
   visible: number;
@@ -391,6 +409,7 @@ export function packMelds(
   style: MeldStyle,
   most = LARGEST,
 ): PackedMelds {
+  if (style === 'compact') return inMinis(sizes, area, cardWidth, most);
   if (style === 'rows') return inRows(sizes, area, cardWidth, most);
   const columns = inColumns(sizes, area, cardWidth, most);
   if (style === 'columns' || columns.scale * cardWidth >= 30) return columns;
@@ -421,7 +440,7 @@ function inColumns(sizes: readonly number[], area: Rect, cardWidth: number, most
       }
       top += tallest + 4;
     }
-    return { fits: top - 4 <= area.y + area.height && w <= area.width, scale, columns: true, visible: 1, melds };
+    return { fits: top - 4 <= area.y + area.height && w <= area.width, scale, mini: null, ratio: 1.4, columns: true, visible: 1, melds };
   };
   return largest([[most, 0.3, attempt(TIGHT_STEP)], [0.4, SMALLEST, attempt(LAST_STEP)]]);
 }
@@ -446,10 +465,69 @@ function inRows(sizes: readonly number[], area: Rect, cardWidth: number, most: n
       x += length + ROW_GAP;
     }
     const fits = line * h * overlap + h <= area.height && widest <= area.width;
-    return { fits, scale, columns: false, visible: Math.min(overlap, 1), melds };
+    return { fits, scale, mini: null, ratio: 1.4, columns: false, visible: Math.min(overlap, 1), melds };
   };
   // Primeiro linhas inteiras; depois, uma cobrindo a base da outra; por fim, cartas menores.
   return largest([[most, 0.52, attempt(1.08)], [0.64, 0.4, attempt(0.62)], [0.4, 0.24, attempt(0.62)], [0.3, SMALLEST, attempt(0.62, LAST_STEP)]]);
+}
+
+/** Largura do selo ao lado de um jogo em linha, com a folga. */
+export const TAIL = 44;
+/** Jogos menores que isto ainda não têm selo: não chegam perto de uma canastra. */
+const SEALED = 5;
+
+/** Cartas reduzidas, lado a lado e sem se cobrir, em linha ou em coluna: o que deixar a letra maior. */
+function inMinis(sizes: readonly number[], area: Rect, cardWidth: number, most: number): PackedMelds {
+  const rows: Attempt = (scale) => {
+    const { ratio } = MINI.stack;
+    const w = cardWidth * scale;
+    const step = w + 1;
+    const melds: PackedMelds['melds'] = [];
+    const line = w * ratio + Math.max(6, w * 0.3);
+    let x = 0;
+    let y = 0;
+    let widest = 0;
+    for (const size of sizes) {
+      const length = w + (size - 1) * step + (size >= SEALED ? TAIL : 0);
+      if (x > 0 && x + length > area.width) {
+        x = 0;
+        y += line;
+      }
+      melds.push({ x: area.x + x + w / 2, y: area.y + y + (w * ratio) / 2, step });
+      widest = Math.max(widest, x + length);
+      x += length + ROW_GAP;
+    }
+    const fits = y + w * ratio <= area.height && widest <= area.width;
+    return { fits, scale, mini: 'stack', ratio, columns: false, visible: 1, melds };
+  };
+  const columns: Attempt = (scale) => {
+    const { ratio } = MINI.strip;
+    const w = cardWidth * scale;
+    const h = w * ratio;
+    const step = h + 1;
+    const gap = Math.max(5, w * 0.16);
+    const perBand = Math.max(Math.floor((area.width + gap) / (w + gap)), 1);
+    const melds: PackedMelds['melds'] = [];
+    let top = area.y;
+    for (let first = 0; first < sizes.length; first += perBand) {
+      const band = sizes.slice(first, first + perBand);
+      const left = area.x + (area.width - band.length * (w + gap) + gap) / 2;
+      band.forEach((_, i) => melds.push({ x: left + i * (w + gap) + w / 2, y: top + h / 2, step }));
+      top += h + (Math.max(...band) - 1) * step + FOOT + 4;
+    }
+    const fits = top - 4 <= area.y + area.height && w <= area.width;
+    return { fits, scale, mini: 'strip', ratio, columns: true, visible: 1, melds };
+  };
+  const inLines = largest([[most * 0.42, SMALLEST, rows]]);
+  const inBands = largest([[most * 0.64, SMALLEST, columns]]);
+  // Em linha se lê melhor a sequência: a coluna precisa valer a pena.
+  const linesFit = rows(inLines.scale).fits;
+  const bandsFit = columns(inBands.scale).fits;
+  // Sem lugar nem para as menores, só cartas que se cobrem cabem.
+  if (!linesFit && !bandsFit) return packMelds(sizes, area, cardWidth, 'auto', most);
+  if (!linesFit) return inBands;
+  if (!bandsFit) return inLines;
+  return inBands.scale * MINI.strip.text > inLines.scale * MINI.stack.text * 1.1 ? inBands : inLines;
 }
 
 type Attempt = (scale: number) => PackedMelds & { fits: boolean };

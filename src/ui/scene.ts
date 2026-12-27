@@ -46,6 +46,8 @@ export interface Placement extends Point {
   look?: 'playable' | 'selected' | 'blocked' | 'target' | undefined;
   /** `top`: valor e naipe lado a lado no alto, para cartas empilhadas em coluna. */
   index?: 'top';
+  /** Só o valor e o naipe, sem a arte: um sobre o outro ou, em uma carta baixa, lado a lado. */
+  mini?: 'stack' | 'strip';
   /** Esmaecida, para a atenção ir às outras. */
   dim?: boolean;
   /** Destaque que não depende de toque; vira `data-mark`, com o estilo em style.css. */
@@ -176,7 +178,7 @@ class CardElement {
   private clearing: ReturnType<typeof setTimeout> | undefined;
 
   place(placement: Placement, index: number, duration: number, delay: number): void {
-    const { x, y, rotation = 0, scale = 1, card, look, dim = false, index: corner, mark, tap, label } = placement;
+    const { x, y, rotation = 0, scale = 1, card, look, dim = false, index: corner, mini, mark, tap, label } = placement;
     const { element } = this;
     element.style.setProperty('--move', `${duration}ms`);
     element.style.setProperty('--delay', `${delay}ms`);
@@ -185,6 +187,8 @@ class CardElement {
     element.dataset.look = look ?? '';
     element.classList.toggle('dim', dim);
     element.classList.toggle('index-top', corner === 'top');
+    if (mini) element.dataset.mini = mini;
+    else delete element.dataset.mini;
     if (mark) element.dataset.mark = mark;
     else delete element.dataset.mark;
     element.disabled = !look && !tap;

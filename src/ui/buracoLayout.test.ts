@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  FOOT, layPiles, outsideLayout, outsideView, packMelds, tableLayout, type MeldStyle, type Rect, type TableLayout,
+  FOOT, layPiles, outsideLayout, outsideView, packMelds, tableLayout, TAIL, type MeldStyle, type Rect, type TableLayout,
 } from './buracoLayout';
 
 const expectInside = (area: Rect, { x, y, width, height }: Rect, about: string) => {
@@ -13,7 +13,7 @@ const overlap = (a: Rect, b: Rect) =>
   a.x < b.x + b.width - 0.1 && b.x < a.x + a.width - 0.1 && a.y < b.y + b.height - 0.1 && b.y < a.y + a.height - 0.1;
 
 const deals = [[], [3], [14, 13], [7, 3, 4, 3, 5, 3], [7, 8, 3, 3, 4, 7, 3, 5, 3]];
-const styles: MeldStyle[] = ['auto', 'columns', 'rows'];
+const styles: MeldStyle[] = ['compact', 'auto', 'columns', 'rows'];
 const screens = [
   ['celular em pé', { width: 375, height: 812, cardWidth: 71, handHeight: 131 }],
   ['celular pequeno', { width: 320, height: 568, cardWidth: 61, handHeight: 114 }],
@@ -26,16 +26,16 @@ const screens = [
 const parts = ({ ours, rivals, piles }: TableLayout) => [ours.melds, ...rivals.map(({ melds }) => melds), piles];
 
 function expectMelds(sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle, about: string): void {
-  const { scale, columns, melds } = packMelds(sizes, area, cardWidth, style);
+  const { scale, columns, melds, ratio } = packMelds(sizes, area, cardWidth, style);
   const w = cardWidth * scale;
   sizes.forEach((count, i) => {
     const { x, y, step } = melds[i]!;
     const length = (count - 1) * step;
     expectInside(area, {
       x: x - w / 2,
-      y: y - w * 0.7,
+      y: y - (w * ratio) / 2,
       width: w + (columns ? 0 : length),
-      height: w * 1.4 + (columns ? length + FOOT : 0),
+      height: w * ratio + (columns ? length + FOOT : 0),
     }, about);
   });
 }
@@ -78,6 +78,20 @@ test.each(screens)('%s: na visão de fora também', (_, { width, height, cardWid
       expectTable(outsideLayout(plan, cardWidth, seats), cardWidth, melds, melds, `${seats} jogadores, ${melds}`);
     }
   }
+});
+
+test('reduzidas, as cartas de um jogo não se cobrem e deixam lugar para o selo', () => {
+  const area = { x: 10, y: 20, width: 350, height: 170 };
+  const { scale, columns, mini, melds } = packMelds([13, 7, 5, 4, 3], area, 71, 'compact');
+  expect(mini).toBe('stack');
+  expect(columns).toBe(false);
+  for (const { step } of melds) expect(step).toBeGreaterThan(71 * scale);
+  const seventh = melds[1]!;
+  expect(seventh.x + 6 * seventh.step + (71 * scale) / 2 + TAIL).toBeLessThanOrEqual(area.x + area.width + 0.1);
+});
+
+test('reduzidas, em uma parte estreita da mesa os jogos ficam em colunas', () => {
+  expect(packMelds([7, 5, 3], { x: 0, y: 0, width: 100, height: 400 }, 71, 'compact').mini).toBe('strip');
 });
 
 test('inclinada, a mesa ocupa exatamente a área visível', () => {

@@ -503,6 +503,16 @@ h1:focus { outline: none; }
 .card.index-top .index b { font-size: calc(var(--card-w) * 0.33); }
 .card.index-top .art { top: 29%; left: 15%; }
 
+/* Reduzida: só o valor e o naipe, ocupando a carta inteira. As medidas estão em MINI (buracoLayout.ts). */
+.card[data-mini='strip'] { height: calc(var(--card-w) * 0.62); }
+.card[data-mini] .art { display: none; }
+.card[data-mini] .side { border-radius: calc(var(--card-w) * 0.12); }
+.card[data-mini] .index { inset: 0; width: auto; place-content: center; place-items: center; line-height: 0.84; }
+.card[data-mini] .index b { font-size: calc(var(--card-w) * 0.76); letter-spacing: -0.08em; }
+.card[data-mini] .index i { font-size: calc(var(--card-w) * 0.72); }
+.card[data-mini='strip'] .index { grid-auto-flow: column; column-gap: calc(var(--card-w) * 0.04); line-height: 1; }
+.card[data-mini='strip'] .index b, .card[data-mini='strip'] .index i { font-size: calc(var(--card-w) * 0.5); }
+
 /* Um botão sobre cada jogo da mesa. */
 .meld-layer { position: absolute; inset: 0; z-index: 150; pointer-events: none; }
 .meld { position: absolute; top: 0; left: 0; padding: 0; border: 0; border-radius: 6px; background: none; pointer-events: auto; }
@@ -513,6 +523,10 @@ h1:focus { outline: none; }
 .meld.column span { left: 50%; top: calc(100% + 3px); translate: -50% 0; }
 .meld.row span { right: 2px; bottom: 2px; }
 .meld.small span { right: 0; bottom: 1px; padding: 0 3px; font-size: 0.625rem; line-height: 13px; }
+/* Sem figura para cobrir, o selo fica ao lado do jogo; o de juntar, que é passageiro, na borda de baixo. */
+.meld.mini.row span { right: auto; bottom: auto; left: calc(100% + 4px); top: 50%; translate: 0 -50%; padding: 0 4px; font-size: 0.6875rem; }
+.meld.mini.row .joins { left: 50%; top: 100%; translate: -50% -50%; }
+.meld.mini .near { padding: 0; background: none; }
 .meld.column .near { padding: 0; background: none; }
 .meld .clean { background: #f7dc9a; color: #1f1603; }
 .meld .dirty { background: #c9d5da; color: #10242c; }

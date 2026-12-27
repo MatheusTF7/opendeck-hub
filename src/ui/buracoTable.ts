@@ -33,7 +33,6 @@ import {
   VERY_LOW,
   type Field,
   type LaidPiles,
-  type MeldStyle,
   type Rect,
   type Side,
   type TableLayout,
@@ -884,12 +883,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return all.filter((index) => index % 2 === (sides[0] === 3 ? 0 : 1));
   }
 
-  /** De fora, as partes da mesa são estreitas ou baixas demais para qualquer forma: a que não cabe dá lugar à outra. */
-  private outsideStyle({ width, height }: Rect): MeldStyle {
-    if (height > width) return 'columns';
-    return this.meldStyle === 'auto' && this.view.handCounts.length === 2 ? 'rows' : this.meldStyle;
-  }
-
   private meldPlacements(field: Field, { cardWidth }: Geometry): Placement[] {
     const team = this.teamOn(field.sides[0]!);
     const melds = this.view.melds[team]!;
@@ -898,14 +891,16 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       shown.map((index) => melds[index]!.cards.length),
       field.melds,
       cardWidth,
-      this.outside ? this.outsideStyle(field.melds) : this.meldStyle,
+      // De longe, as cartas inteiras ficariam pequenas demais para ler.
+      this.outside ? 'compact' : this.meldStyle,
       this.outside ? OUTSIDE_LARGEST : undefined,
     );
-    const { scale, columns, visible } = packed;
+    const { scale, columns, visible, mini, ratio } = packed;
     const w = cardWidth * scale;
+    const height = w * ratio;
     // De fora sobra altura: os jogos ficam no meio, mais perto de quem olha.
     const ends = packed.melds.map(({ y, step }, i) =>
-      y + w * 0.7 + (columns ? (melds[shown[i]!]!.cards.length - 1) * step + FOOT : 0),
+      y + height / 2 + (columns ? (melds[shown[i]!]!.cards.length - 1) * step + FOOT : 0),
     );
     const down = this.outside ? Math.max((field.melds.y + field.melds.height - Math.max(...ends)) / 2, 0) : 0;
     const known = new Set(this.lastKeys);
@@ -916,11 +911,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       const y = packed.melds[i]!.y + down;
       const length = (cards.length - 1) * step;
       const fits = this.fits(team, index);
-      this.drawMeld(team, index, fits, columns, {
+      this.drawMeld(team, index, fits, columns, mini !== null, {
         x: x - w / 2,
-        y: y - w * 0.7,
+        y: y - height / 2,
         width: w + (columns ? 0 : length),
-        height: w * 1.4 * visible + (columns ? length : 0),
+        height: height * visible + (columns ? length : 0),
       });
       return cards.map((card, at): Placement => ({
         key: card,
@@ -930,7 +925,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         y: y + (columns ? at * step : 0),
         scale,
         dim: fits === false,
-        ...(columns && { index: 'top' as const }),
+        ...(mini ? { mini } : columns && { index: 'top' as const }),
         ...(wilds.includes(at) && { mark: 'wild' }),
         ...(this.recent.has(card) && { mark: `team-${team}` }),
       }));
@@ -938,7 +933,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   /** O contorno, o selo e o toque de um jogo, por cima das cartas dele. */
-  private drawMeld(team: Team, index: number, fits: boolean | null, columns: boolean, rect: Rect): void {
+  private drawMeld(team: Team, index: number, fits: boolean | null, columns: boolean, mini: boolean, rect: Rect): void {
     const meld = this.view.melds[team]![index]!;
     const { canastaSize } = this.view;
     const count = meld.cards.length;
@@ -949,8 +944,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const kind = takes ? 'takes' : fits ? (team === this.team ? 'fits' : 'serves') : fits === false ? 'faded' : '';
     button.className = `meld ${columns ? 'column' : 'row'} ${kind}`;
     // Cartas pequenas: o selo não pode cobrir os índices.
-    const small = !columns && rect.height < 44;
+    const small = !columns && !mini && rect.height < 44;
     button.classList.toggle('small', small);
+    button.classList.toggle('mini', mini);
     button.onclick = () => this.tapMeld(team, index);
     button.ariaLabel =
       `${meldName(meld)}, ${count} cartas${canasta ? `, canastra ${clean ? 'limpa' : 'suja'}` : ''}. ` +
@@ -964,7 +960,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       ? `+ ${offered.length === 1 ? cardText(offered[0]!) : offered.length}`
       : canasta
         ? (clean ? 'Limpa' : 'Suja')
-        : near ? `${count}${small ? '/' : ' de '}${canastaSize}` : '';
+        : near ? `${count}${small || mini ? '/' : ' de '}${canastaSize}` : '';
     this.position(button, rect);
     // Um botão que já está na tela não sai dela: o toque em andamento e o foco continuam.
     if (!button.isConnected) this.meldLayer.append(button);
