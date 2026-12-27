@@ -405,6 +405,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return undefined;
   }
 
+  protected isFino(_seat: Seat): boolean {
+    return false;
+  }
+
   private drawArenaPlayers(): void {
     if (!this.arena) return;
     const { seat: own, handCounts } = this.view;
@@ -416,11 +420,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       const active = seat === turn;
       const name = seat === own && this.port.seat !== null ? `${this.name(seat)} (você)` : this.name(seat);
       const note = this.online[seat] === false ? 'Desconectado' : this.plateNote(seat);
-      return h('li', { className: team === undefined ? '' : `team-${team}`, ariaCurrent: active ? 'true' : null },
+      const player = h('li', { className: team === undefined ? '' : `team-${team}`, ariaCurrent: active ? 'true' : null },
         h('strong', { title: name }, name),
         h('small', {}, active ? 'Na vez' : '', active && note ? ' · ' : '', note ?? ''),
         h('span', { className: 'arena-count', ariaLabel: `${count} ${count === 1 ? 'carta' : 'cartas'}` }, String(count)),
       );
+      player.classList.toggle('fino', this.isFino(seat));
+      return player;
     }));
     this.board.classList.toggle('your-turn', own === turn);
   }

@@ -104,6 +104,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private table: TableLayout | null = null;
   private piles: LaidPiles | null = null;
   private readonly tags = h('div', { className: 'tags' });
+  private readonly roundCounter = h('span', { className: 'round-counter' });
   private readonly rim = h('div', { className: 'rim' });
   private readonly zones = [createZone(), createZone()] as const;
   private readonly previewCards = h('div', { className: 'faces' });
@@ -163,6 +164,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   constructor(root: HTMLElement, port: TablePort<BuracoEvent, BuracoView, BuracoAction>) {
     super(root, port, ['classic', 'outside', 'fixed', 'arena']);
     this.board.classList.add('buraco');
+    this.scoreBar.after(this.roundCounter);
     this.scene.element.before(this.cameraFrame);
     this.under.append(...this.zones.map(({ element }) => element), ...this.plates);
     this.over.append(this.meldLayer, this.tags);
@@ -826,11 +828,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   protected override plateText(seat: Seat): string {
     // O aviso vem antes: em tela estreita, é o nome que pode ser cortado.
-    return this.isFino(seat) ? `1 carta · ${this.name(seat)}` : this.name(seat);
+    return this.isFino(seat) ? `Fino · ${this.name(seat)}` : this.name(seat);
   }
 
   protected override plateNote(seat: Seat): string | null {
-    return this.arena && this.isFino(seat) ? '1 carta' : null;
+    return this.arena && this.isFino(seat) ? 'De fino' : null;
   }
 
   protected override arenaTeam(seat: Seat): number {
@@ -875,7 +877,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return this.teamAt(this.view.handCounts.findIndex((_, seat) => this.sideOf(seat) === side));
   }
 
-  private isFino(seat: Seat): boolean {
+  protected override isFino(seat: Seat): boolean {
     return this.view.handCounts[seat] === 1 && this.waitingFor(this.view) !== null;
   }
 
@@ -893,6 +895,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   protected drawScore(): void {
     const { view } = this;
+    this.roundCounter.textContent = `Rodada ${view.round}`;
     this.scoreBar.replaceChildren(
       // A própria dupla vem primeiro, do mesmo lado em que ficam os jogos dela.
       ...this.teams.map((team) =>
@@ -1065,6 +1068,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       h('tr', {}, h('th', { scope: 'row' }, label), ...values.map((value) => h('td', {}, points(value))));
     const part = (label: string, key: keyof TeamResult) =>
       row(label, last.teams.map((team) => team[key]));
+    const rounding = last.teams.map(({ total, cards, canastas, goingOut, hand, falls }) =>
+      total - (cards + canastas + goingOut + hand + falls),
+    );
     this.dialog.replaceChildren(
       h('h2', {}, title),
       h(
@@ -1079,7 +1085,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           part('Batida', 'goingOut'),
           part('Cartas na mão', 'hand'),
           part('Quedas', 'falls'),
-          part('Rodada', 'total'),
+          ...(rounding.some((value) => value !== 0) ? [row('Arredondamento', rounding)] : []),
+          part(`Rodada ${this.view.round}`, 'total'),
           row('Total', score),
         ),
       ),
@@ -1303,9 +1310,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       },
     }).map((pose) => {
       const { card } = pose;
+      if (this.isFino(view.seat) && (card || pose.key === handKey(view.seat, 0))) {
+        pose.mark = 'fino';
+        pose.label = card ? `${cardName(card)}, de fino` : 'De fino, uma carta';
+      }
       if (!card) return pose;
       if (choosingDraw || roundOver) delete pose.tap;
-      if (!roundOver && (choosingDraw ? card === view.openingDraw : received.includes(card))) {
+      if (!roundOver && pose.mark !== 'fino' && (choosingDraw ? card === view.openingDraw : received.includes(card))) {
         pose.mark = 'received';
         pose.label = `${cardName(card)}, ${choosingDraw ? 'primeira compra' : 'recém-obtida'}`;
       }
@@ -1324,8 +1335,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.meldButtons.slice(this.meldsShown).forEach((button) => button.remove());
     view.handCounts.forEach((count, seat) => {
       const side = this.sideOf(seat);
-      if (side > 0 && !geometry.arena) this.tag(String(count), geometry.sides[side], 'count');
-      else if (this.outside) this.tag(this.port.seat === null ? this.name(seat) : 'Você', this.table!.hands[0]!, 'count');
+      const fino = this.isFino(seat);
+      if (side > 0 && !geometry.arena) this.tag(String(count), geometry.sides[side], fino ? 'count fino' : 'count');
+      else if (this.outside) {
+        const name = this.port.seat === null ? this.name(seat) : 'Você';
+        this.tag(fino ? `Fino · ${name}` : name, this.table!.hands[0]!, fino ? 'count fino' : 'count');
+      }
     });
     this.lastKeys = placements.map((placement) => placement.key);
     this.melded = new Set(view.melds.flat().flatMap(({ cards }) => cards));

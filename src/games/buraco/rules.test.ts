@@ -203,21 +203,21 @@ describe('buraco', () => {
     const state = table('4S 5S 6S KD', { ...afterMorto(CLEAN), fresh: false });
     state.hands[0] = cards('AS 2S');
     state.hands[2] = cards('3D');
-    state.hands[3] = cards('8D');
+    state.hands[3] = cards("3D'");
     act(state, 1, { type: 'meld', cards: cards('4S 5S 6S') });
     const events = act(state, 1, { type: 'discard', card: 'KD' });
     expect(events.map((event) => event.type)).toEqual(['discarded', 'roundEnded']);
-    // Mesa: 5+5+5 e 5+5+5+10+10+10+10; na mão do parceiro, o 8.
+    // Mesa: 5+5+5 e 5+5+5+10+10+10+10. Os 5 da mão do parceiro deixam o saldo em 325 antes do arredondamento.
     expect(state.last).toEqual({
       winner: 1,
       atOnce: false,
       fallen: [],
       teams: [
         { cards: 0, canastas: 0, goingOut: 0, hand: -30, falls: 0, total: -30 },
-        { cards: 70, canastas: 200, goingOut: 60, hand: -10, falls: 0, total: 320 },
+        { cards: 70, canastas: 200, goingOut: 60, hand: -5, falls: 0, total: 330 },
       ],
     });
-    expect(state).toMatchObject({ phase: 'roundOver', score: [-30, 320] });
+    expect(state).toMatchObject({ phase: 'roundOver', score: [-30, 330] });
     act(state, 0, { type: 'nextRound' });
     expect(state).toMatchObject({ phase: 'draw', round: 2, dealer: 1, turn: 2, melds: [[], []] });
   });
@@ -290,9 +290,9 @@ describe('buraco de 15 cartas, sem mortos', () => {
       winner: 1,
       atOnce: false,
       fallen: [2, 3],
-      teams: [{ hand: -15, falls: -125, total: -140 }, { goingOut: 60, falls: -125, total: -65 }],
+      teams: [{ hand: -15, falls: -125, total: -140 }, { goingOut: 60, falls: -125, total: -70 }],
     });
-    expect(state.score).toEqual([-140, -65]);
+    expect(state.score).toEqual([-140, -70]);
   });
 
   test('batida de vez: 100, menos a queda do parceiro, e queda completa dos outros', () => {
@@ -316,7 +316,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
     const state = play('KD 9C', { stock: [] });
     for (const seat of [0, 2, 3]) state.hands[seat] = cards('AS');
     act(state, 1, { type: 'discard', card: 'KD' });
-    expect(state.last).toMatchObject({ winner: null, fallen: [], teams: [{ total: -30 }, { total: -25 }] });
+    expect(state.last).toMatchObject({ winner: null, fallen: [], teams: [{ total: -30 }, { total: -30 }] });
   });
 
   test('emburrica quem chega à metade do alvo, e desemburrica quem cai abaixo dela', () => {
@@ -502,7 +502,7 @@ describe('buraco de 15 cartas, sem mortos', () => {
     expect(buraco.viewFor(state, 2).canAsk).toBe(false);
     act(state, 2, { type: 'discard', card: '9C' });
     // Quem não baixou cai sozinho: ninguém divide pontos.
-    expect(state.last!.teams.map(({ total }) => total)).toEqual([5, -125, 355]);
+    expect(state.last!.teams.map(({ total }) => total)).toEqual([10, -130, 360]);
     expect(state).toMatchObject({ phase: 'gameOver', winner: 2 });
   });
 

@@ -564,7 +564,10 @@ function endRound(state: BuracoState, winner: Seat | null): BuracoEvent[] {
       hand: 0 - pointsOf(held),
       falls: 0 - down.length * bonus.fall,
     };
-    return { ...result, total: Object.values(result).reduce((sum, points) => sum + points, 0) };
+    const subtotal = Object.values(result).reduce((sum, points) => sum + points, 0);
+    // Arredonda o saldo da rodada para a dezena mais próxima, inclusive nas perdas.
+    const rounded = Math.round(Math.abs(subtotal) / 10) * 10;
+    return { ...result, total: subtotal < 0 ? -rounded : rounded };
   });
   state.score = state.score.map((score, team) => score + teams[team]!.total);
   state.last = { winner, atOnce, fallen, teams };
