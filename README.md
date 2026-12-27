@@ -67,6 +67,8 @@ Com internet, a página vem sempre da rede, e a versão nova chega sem reinstala
 
 Na página de um jogo, toque em **Jogar com a CPU**. Dá para jogar contra a CPU nos três jogos ou ter uma CPU como parceira no tressete e no buraco. A partida roda no próprio aparelho e pode ser retomada pela tela inicial.
 
+Escolha entre **Fácil**, **Normal** e **Difícil**. Nas duplas, a dificuldade da CPU parceira pode ser escolhida separadamente da dificuldade das adversárias.
+
 ## Jogar pelo site
 
 Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.

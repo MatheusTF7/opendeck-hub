@@ -4,6 +4,7 @@ import { randomSeed } from '../core/rng';
 import type { Seat } from '../core/table';
 import { findGame, restoreMatch } from '../games';
 import { playCpu } from '../games/cpu';
+import { cpuLevel, type CpuLevels } from '../games/cpuDifficulty';
 import { readSaved, writeSaved } from '../net/storage';
 import type { GameChoice } from './choices';
 import type { AnyPort } from './table';
@@ -15,6 +16,7 @@ export interface Session {
   hideHands: boolean;
   /** Com CPU, é o único lugar controlado por uma pessoa. */
   humanSeat?: Seat;
+  cpuLevels?: CpuLevels;
   match: AnyMatch;
 }
 
@@ -24,7 +26,7 @@ export function newSession(
   { game: id, seats, settings }: GameChoice,
   names: string[],
   hideHands: boolean,
-  { humanSeat }: { humanSeat?: Seat } = {},
+  { humanSeat, cpuLevels }: Pick<Session, 'humanSeat' | 'cpuLevels'> = {},
 ): Session {
   const game = findGame(id)!;
   const config = game.configure(seats, checkSettings(game, settings));
@@ -33,6 +35,7 @@ export function newSession(
     names: players.map(({ name }) => name),
     hideHands,
     ...(humanSeat !== undefined && { humanSeat: players.findIndex(({ human }) => human) }),
+    ...(cpuLevels && { cpuLevels }),
     match: Match.create(game, config, randomSeed()),
   };
 }
@@ -54,7 +57,10 @@ export const alwaysSkipsDeal = () => readSaved(SKIP_KEY) === '1';
 export const setAlwaysSkipDeal = (on: boolean) => writeSaved(SKIP_KEY, on ? '1' : '0');
 
 export function localPort(session: Session, onExit: () => void, { temporary = false } = {}): AnyPort {
-  const { names, hideHands, humanSeat, match } = session;
+  const { names, hideHands, humanSeat, cpuLevels, match } = session;
+  const partner = humanSeat !== undefined && match.seatCount === 4 && findGame(match.gameId)?.partners
+    ? (humanSeat + 2) % 4
+    : null;
   if (!temporary) saveSession(session);
   let always = temporary || alwaysSkipsDeal();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -98,7 +104,8 @@ export function localPort(session: Session, onExit: () => void, { temporary = fa
         if (next === null || next === humanSeat) return;
         timer = setTimeout(() => {
           timer = undefined;
-          if (playCpu(match, next)) saveProgress();
+          const level = next === partner ? cpuLevels?.partner : cpuLevels?.opponents;
+          if (playCpu(match, next, level)) saveProgress();
         }, 350);
       },
       close: cancelCpu,
@@ -112,12 +119,18 @@ export function loadSession(): Session | null {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return null;
-    const { names, hideHands, humanSeat, match: serialized } = JSON.parse(saved);
+    const { names, hideHands, humanSeat, cpuLevels, match: serialized } = JSON.parse(saved);
     const match = restoreMatch(serialized);
     if (humanSeat !== undefined && (!Number.isInteger(humanSeat) || humanSeat < 0 || humanSeat >= match.seatCount)) {
       throw new Error('Lugar do jogador inválido');
     }
-    return { names, hideHands, match, ...(humanSeat !== undefined && { humanSeat }) };
+    return {
+      names, hideHands, match,
+      ...(humanSeat !== undefined && {
+        humanSeat,
+        cpuLevels: { opponents: cpuLevel(cpuLevels?.opponents), partner: cpuLevel(cpuLevels?.partner) },
+      }),
+    };
   } catch {
     clearSession();
     return null;

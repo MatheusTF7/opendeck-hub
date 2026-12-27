@@ -70,6 +70,8 @@ test('uma partida com CPU mantém o lugar sorteado e retoma só a próxima jogad
     expect(match.viewFor(2).phase).toBe('cut');
 
     const saved = loadSession()!;
+    expect(saved.cpuLevels).toEqual({ opponents: 1, partner: 1 });
+    saved.cpuLevels = { opponents: 2, partner: 0 };
     const port = localPort(saved, () => {});
     expect(port.seat).toBe(2);
     const update = vi.fn();
@@ -80,6 +82,7 @@ test('uma partida com CPU mantém o lugar sorteado e retoma só a próxima jogad
     expect(update).toHaveBeenCalledTimes(1);
     expect(port.viewFor(2).phase).toBe('play');
     expect(loadSession()?.match.serialize()).toBe(saved.match.serialize());
+    expect(loadSession()?.cpuLevels).toEqual({ opponents: 2, partner: 0 });
     expect(update.mock.calls[0]![0].events.filter((event: { type: string; seat?: number; cards?: unknown }) =>
       event.type === 'cardsDealt' && event.seat !== 2 && event.cards !== null,
     )).toEqual([]);
@@ -91,6 +94,29 @@ test('uma partida com CPU mantém o lugar sorteado e retoma só a próxima jogad
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  }
+});
+
+test('a CPU usa a dificuldade da sua posição em relação ao jogador', () => {
+  vi.useFakeTimers();
+  try {
+    for (const [seat, expected] of [[3, '4S'], [2, '3S']] as const) {
+      const state = tressete.setup(configFor(4), seedFrom(7));
+      tressete.apply(state, state.turn, { type: 'cut', position: 20 });
+      state.turn = seat;
+      state.hands[seat] = ['3S', '4S'];
+      const match = Match.fromState(tressete, state);
+      const port = localPort({
+        match, humanSeat: 1, names: ['CPU 1', 'Ana', 'CPU 2', 'CPU 3'], hideHands: false,
+        cpuLevels: { partner: 0, opponents: 2 },
+      }, () => {}, { temporary: true });
+
+      port.ready?.(seat);
+      vi.runAllTimers();
+      expect(match.viewFor(1).trick).toEqual([{ seat, card: expected }]);
+    }
+  } finally {
+    vi.useRealTimers();
   }
 });
 

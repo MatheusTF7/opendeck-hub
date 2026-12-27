@@ -1,11 +1,13 @@
 import { savedName } from '../net/client';
 import { findGame } from '../games';
+import { CPU_LEVELS, cpuLevel, type CpuLevels } from '../games/cpuDifficulty';
+import { readSaved, writeSaved } from '../net/storage';
 import { drawsSeats } from '../core/draw';
 import { inPairs, loadChoice, saveChoice, type GameChoice } from './choices';
 import { coverOf, fan } from './covers';
 import { h } from './dom';
 import type { Page } from './navigation';
-import { describeRules, hasRulesScreen, ruleFields, seatsField } from './rulesForm';
+import { describeRules, hasRulesScreen, ruleFields, seatsField, segments } from './rulesForm';
 import { alwaysSkipsDeal, newSession, setAlwaysSkipDeal, type Session } from './session';
 import { action, backButton, linkCard, screen } from './shell';
 import { skipDealField } from './tableMenu';
@@ -98,6 +100,15 @@ export function cpuPage(
 ): Page {
   const game = findGame(gameId)!;
   const choice = loadChoice(gameId);
+  const levelKey = (role: keyof CpuLevels) => `cpu-level:${gameId}:${role}`;
+  const savedLevel = (role: keyof CpuLevels) => cpuLevel(Number(readSaved(levelKey(role)) ?? NaN));
+  const levels = { opponents: savedLevel('opponents'), partner: savedLevel('partner') };
+  const levelField = (label: string, role: keyof CpuLevels) =>
+    segments(label, CPU_LEVELS, levels[role], (value) => {
+      levels[role] = cpuLevel(value);
+      writeSaved(levelKey(role), String(value));
+    });
+  const partnerDifficulty = levelField('Dificuldade da CPU parceira', 'partner');
   const name = h('input', {
     type: 'text', name: 'player', placeholder: 'Você', maxLength: 12, autocomplete: 'off', value: typed[0] ?? savedName(),
   });
@@ -106,7 +117,9 @@ export function cpuPage(
   const rules = h('div', { className: 'fields' });
   const update = () => {
     const rivals = choice.seats - 1;
-    summary.textContent = inPairs(game, choice.seats)
+    const pairs = inPairs(game, choice.seats);
+    partnerDifficulty.hidden = !pairs;
+    summary.textContent = pairs
       ? 'Você e uma CPU contra duas CPUs.'
       : `Você contra ${rivals === 1 ? 'uma CPU' : `${rivals} CPUs`}.`;
     rules.replaceChildren(linkCard('Regras da mesa', describeRules(choice), onRules));
@@ -122,6 +135,8 @@ export function cpuPage(
       update();
     }, true),
     summary,
+    levelField('Dificuldade dos adversários', 'opponents'),
+    partnerDifficulty,
     rules,
     h('div', { className: 'switches' }, localSkipDealField()),
     h('footer', {}, h('button', { className: 'action main', type: 'submit' }, 'Começar')),
@@ -129,7 +144,7 @@ export function cpuPage(
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const names = [name.value.trim() || 'Você', ...Array.from({ length: choice.seats - 1 }, (_, i) => `CPU ${i + 1}`)];
-    onStart(newSession(choice, names, false, { humanSeat: 0 }), choice);
+    onStart(newSession(choice, names, false, { humanSeat: 0, cpuLevels: levels }), choice);
   });
   return { element: screen('local', `${game.name} com a CPU`, onBack, form) };
 }

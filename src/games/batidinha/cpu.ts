@@ -1,11 +1,20 @@
-import { RANKS, rankOf, suitOf, type Card } from '../../core/cards';
+import { buildDeck, RANKS, rankOf, suitOf, type Card } from '../../core/cards';
 import { arrange } from '../../core/melds';
+import type { CpuLevel } from '../cpuDifficulty';
 import { isReady, winningHand, type BatidinhaAction, type BatidinhaView } from './rules';
 
 /** Dá preferência a jogos prontos, depois a duplas de cartas que podem fechar um jogo. */
-function value(hand: Card[]): number {
-  if (isReady(hand)) return 1_000;
+const DECK = buildDeck(RANKS, 2);
+
+function value(hand: Card[], level: CpuLevel, visible: readonly Card[]): number {
+  if (level !== 0 && isReady(hand)) {
+    if (level === 1) return 1_000;
+    const known = new Set([...hand, ...visible]);
+    const outs = DECK.filter((card) => !known.has(card) && winningHand([...hand, card], card));
+    return 1_000 + outs.length;
+  }
   const { loose } = arrange(hand);
+  if (level === 0) return hand.length - loose.length;
   let pairs = 0;
   loose.forEach((card, i) => {
     for (const other of loose.slice(i + 1)) {
@@ -18,14 +27,14 @@ function value(hand: Card[]): number {
   return (hand.length - loose.length) * 100 + pairs;
 }
 
-function bestDiscard(hand: Card[], taken: Card | null) {
+function bestDiscard(hand: Card[], taken: Card | null, level: CpuLevel, visible: Card[]) {
   return hand
     .filter((card) => card !== taken)
-    .map((card) => ({ card, value: value(hand.filter((other) => other !== card)) }))
+    .map((card) => ({ card, value: value(hand.filter((other) => other !== card), level, [...visible, card]) }))
     .sort((a, b) => b.value - a.value)[0]!;
 }
 
-export function batidinhaAction(view: BatidinhaView): BatidinhaAction | null {
+export function batidinhaAction(view: BatidinhaView, level: CpuLevel): BatidinhaAction | null {
   const { phase, turn, seat, hand, canKnock, discards, canTakeDiscard, readyDiscards, taken } = view;
   if (turn !== seat) return null;
   if (canKnock) return { type: 'knock' };
@@ -34,13 +43,13 @@ export function batidinhaAction(view: BatidinhaView): BatidinhaAction | null {
     const top = discards.at(-1);
     if (canTakeDiscard && top) {
       const cards = [...hand, top];
-      if (winningHand(cards, top) || bestDiscard(cards, top).value > value(hand)) {
+      if (winningHand(cards, top) || (level !== 0 && bestDiscard(cards, top, level, discards).value > value(hand, level, discards))) {
         return { type: 'draw', from: 'discard' };
       }
     }
     return { type: 'draw', from: 'stock' };
   }
   if (phase !== 'discard') return null;
-  const { card } = bestDiscard(hand, taken);
+  const { card } = bestDiscard(hand, taken, level, discards);
   return { type: 'discard', card, ready: readyDiscards.includes(card) };
 }

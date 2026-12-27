@@ -42,7 +42,7 @@ export const rulesList = ({ game: id, seats, settings }: GameChoice) =>
   );
 
 /** Opções lado a lado, uma só escolhida. */
-function segments(
+export function segments(
   label: string,
   options: readonly { value: number; label: string }[],
   current: number,
