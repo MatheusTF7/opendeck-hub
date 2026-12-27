@@ -9,6 +9,7 @@ import { backUrl } from './cardArt';
 import { inPairs, type GameChoice } from './choices';
 import { coverOf } from './covers';
 import { h } from './dom';
+import { notice } from './notice';
 import { describeRules, gameField, ruleFields, rulesList, seatsField } from './rulesForm';
 import { action, linkCard, screen } from './shell';
 import { skipDealField } from './tableMenu';
@@ -46,6 +47,7 @@ export class Lobby {
   private readonly rules = h('div', {});
   private readonly heading = h('h2', { className: 'heading' });
   private readonly table = h('div', { className: 'round-table' });
+  private readonly error = notice('action-notice');
   private readonly status = h('p', { className: 'status', role: 'status' }, 'Conectando…');
   private readonly start = action('Começar partida', () => this.trySend({ t: 'start' }));
   readonly element: HTMLElement;
@@ -57,7 +59,7 @@ export class Lobby {
       '',
       options.onLeave,
       h('div', { className: 'lobby-info' }, this.invite, this.rules),
-      h('div', { className: 'lobby-table' }, this.heading, this.table, this.status, this.start),
+      h('div', { className: 'lobby-table' }, this.heading, this.table, this.error.element, this.status, this.start),
     );
     this.element.querySelector('h1')!.replaceWith(this.title);
     this.element.querySelector('.back-button')!.ariaLabel = options.hosting ? 'Fechar a sala' : 'Sair da sala';
@@ -66,10 +68,16 @@ export class Lobby {
   }
 
   showError(message: string): void {
-    this.status.textContent = message;
+    this.error.show(message);
+  }
+
+  close(): void {
+    this.closeSheet();
+    this.error.dismiss();
   }
 
   update(room: RoomInfo): void {
+    this.error.dismiss();
     this.room = room;
     const { seats, you, playing } = room;
     const choice = this.choice!;

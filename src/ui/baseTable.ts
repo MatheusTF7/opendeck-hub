@@ -8,6 +8,7 @@ import { hasReducedHand } from './cardArt';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, fanOf } from './handLayout';
+import { notice } from './notice';
 import { CardScene, MOVE_MS, type Placement, type Point } from './scene';
 import type { GameTable, TablePort } from './table';
 import { leaveFullscreen, tableMenu } from './tableMenu';
@@ -81,7 +82,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly status = h('p', { role: 'status' });
   protected readonly controls = h('div', { className: 'controls' });
   protected readonly dialog = h('dialog', { className: 'result' });
-  private readonly prompt = h('div', { className: 'prompt' }, this.status, this.controls);
+  private readonly error = notice('action-notice');
+  private readonly prompt = h('div', { className: 'prompt' }, this.error.element, this.status, this.controls);
   private readonly arenaPlayers = h('ul', { className: 'arena-players', ariaLabel: 'Jogadores da mesa' });
   private readonly arenaSurface = h('div', { className: 'arena-surface', ariaHidden: 'true' });
   private readonly arenaSlotLayer = h('div', { className: 'arena-slots' });
@@ -232,6 +234,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   close(): void {
     this.closed = true;
     this.unsubscribe();
+    this.error.dismiss();
     this.resize.disconnect();
     this.promptResize.disconnect();
     leaveFullscreen();
@@ -251,7 +254,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   showError(message: string): void {
     this.awaiting = false;
     if (this.busy) return;
-    this.status.textContent = message;
+    this.error.show(message);
     // Um descarte recusado volta para a mão.
     if (this.dragging) this.returnToHand();
   }
@@ -332,6 +335,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   protected refresh(): void {
+    this.error.dismiss();
     this.drawTable();
     this.deck = null;
     this.drawPrompt();

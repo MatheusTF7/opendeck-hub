@@ -68,7 +68,10 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
   color: #1f1603;
   font-weight: 600;
 }
-.banner button { margin-left: 12px; min-height: 36px; border: 1px solid; border-radius: 8px; background: transparent; }
+.notice { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; }
+.notice button { flex: none; min-height: 44px; padding-inline: 10px; border: 1px solid; border-radius: 8px; background: transparent; }
+.action-notice { justify-content: center; color: var(--accent); pointer-events: auto; }
+.action-notice:not([hidden]) + [role='status'] { display: none; }
 
 /* Telas do hub: início, jogos, entrar e perfil */
 :root:has(.screen) { background: var(--table-deep); }

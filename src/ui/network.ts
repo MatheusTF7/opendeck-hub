@@ -7,6 +7,7 @@ import type { GameChoice } from './choices';
 import { h } from './dom';
 import { showDraw } from './drawNotice';
 import { Lobby } from './lobby';
+import { notice } from './notice';
 import { openQrInvite } from './qrInvite';
 import type { AnyPort, GameTable } from './table';
 import { tableOf } from './tables';
@@ -29,7 +30,8 @@ interface NetworkOptions {
 
 /** Partida em rede vista deste aparelho: conexão, sala e mesa. */
 export class NetworkGame {
-  private readonly banner = h('div', { className: 'banner', role: 'status', hidden: true });
+  private readonly banner = notice('banner');
+  private connectionProblem: string | null = null;
   private readonly leaveDialog = h('dialog', { className: 'result' });
   private readonly lobby: Lobby;
   private readonly letScreenSleep = keepScreenOn();
@@ -57,7 +59,7 @@ export class NetworkGame {
       joinedByQr: options.joinedByQr ?? false,
       ...(options.invite && { onInvite: () => this.openInvite() }),
     });
-    document.body.append(this.banner, this.leaveDialog);
+    document.body.append(this.banner.element, this.leaveDialog);
     root.replaceChildren(this.lobby.element);
     this.client = this.connect();
   }
@@ -65,7 +67,13 @@ export class NetworkGame {
   private connect(): HostLink {
     return this.options.connect({
       onMessage: (message) => this.receive(message),
-      onStatus: (problem) => this.showBanner(problem),
+      onStatus: (problem) => {
+        // Tentativas sucessivas podem repetir o mesmo aviso, mesmo depois de ele fechar.
+        if (problem === this.connectionProblem) return;
+        this.connectionProblem = problem;
+        if (problem === null) this.banner.dismiss();
+        else this.banner.show(problem);
+      },
     });
   }
 
@@ -97,11 +105,12 @@ export class NetworkGame {
 
   private close(): void {
     this.inviting?.close();
-    this.lobby.closeSheet();
+    this.lobby.close();
     this.client.stop();
     this.letScreenSleep();
     this.closeTable();
-    this.banner.remove();
+    this.banner.dismiss();
+    this.banner.element.remove();
     this.leaveDialog.remove();
   }
 
@@ -142,9 +151,12 @@ export class NetworkGame {
         return;
       case 'replaced':
         this.client.stop();
-        this.showBanner('O jogo foi aberto em outra aba.', () => {
-          this.showBanner(null);
-          this.client = this.connect();
+        this.banner.show('O jogo foi aberto em outra aba.', {
+          label: 'Usar aqui',
+          run: () => {
+            this.connectionProblem = null;
+            this.client = this.connect();
+          },
         });
     }
   }
@@ -193,7 +205,7 @@ export class NetworkGame {
 
   private openTable(): void {
     if (!this.room) return;
-    this.lobby.closeSheet();
+    this.lobby.close();
     this.tableKind = this.roomKind();
     this.table = tableOf(this.room.game).open(this.root, this.port());
     this.updateTable(this.room);
@@ -268,14 +280,6 @@ export class NetworkGame {
       }),
     );
     this.leaveDialog.showModal();
-  }
-
-  private showBanner(text: string | null, onRetry?: () => void): void {
-    this.banner.hidden = text === null;
-    this.banner.replaceChildren(text ?? '');
-    if (onRetry) {
-      this.banner.append(h('button', { type: 'button', onclick: onRetry }, 'Usar aqui'));
-    }
   }
 }
 
