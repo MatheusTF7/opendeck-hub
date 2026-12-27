@@ -34,6 +34,8 @@ test('a preferência antiga abre em Mini e trocar de baralho restaura seu verso 
     const art = await import('./cardArt');
     expect(art.hasReducedHand()).toBe(true);
     expect(art.currentBack().id).toBe('back-black-large');
+    expect(art.currentMiniBackground()).toBe('neutral');
+    art.chooseMiniBackground('classic');
 
     art.chooseDeck(art.decks[1]!);
     expect(art.hasReducedHand()).toBe(false);
@@ -43,6 +45,8 @@ test('a preferência antiga abre em Mini e trocar de baralho restaura seu verso 
     art.chooseBack(art.backs[3]!);
     art.chooseReducedHand(true);
     expect(art.currentBack().id).toBe('back-blue-custom');
+    expect(art.currentMiniBackground()).toBe('classic');
+    expect(saved.get('opendeck:mini-background:')).toBe('classic');
   } finally {
     vi.unstubAllGlobals();
   }

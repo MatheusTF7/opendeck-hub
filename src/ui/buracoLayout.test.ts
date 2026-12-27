@@ -91,6 +91,14 @@ test.each(screens)('%s: as mãos compactas ficam junto aos nomes e fora dos jogo
   }
 });
 
+test.each(screens)('%s: a prévia acima da mão tem espaço fora dos jogos baixados', (_, size) => {
+  const promptHeight = 135;
+  const table = tableLayout({ ...size, promptHeight }, { seats: 4, ours: [7, 3], opponents: [4, 5], style: 'compact' });
+  for (const part of parts(table)) {
+    expect(part.y + part.height).toBeLessThanOrEqual(size.height - size.handHeight - promptHeight);
+  }
+});
+
 const areaOf = ({ width, height, handHeight }: (typeof screens)[number][1]): Rect => {
   const lying = width > height;
   return { x: 6, y: lying ? 6 : 68, width: width - 12, height: height - handHeight - (lying ? 82 : 186) };

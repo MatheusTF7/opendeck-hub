@@ -181,7 +181,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.listenTurns();
     this.menu.button.classList.add('last');
     this.addOptions();
-    this.board.append(this.preview, h('div', { role: 'status' }, this.announcement), this.inspector.dialog);
+    this.prompt.prepend(this.preview);
+    this.board.append(h('div', { role: 'status' }, this.announcement), this.inspector.dialog);
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
   }
@@ -202,7 +203,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       if (!this.busy) this.refresh();
     });
     focus.input.checked = this.focusing;
-    const preview = checkField('Destacar jogo em formação', PREVIEW_KEY, (on) => {
+    const preview = checkField('Mostrar prévia do jogo em formação', PREVIEW_KEY, (on) => {
       this.showPreview = on;
       writeSaved(PREVIEW_KEY, on ? 'on' : 'off');
       this.drawPreview();
@@ -567,13 +568,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   private drawPreview(): void {
     const visible = this.showPreview && !this.busy && !this.concealed && this.waitingFor(this.view) !== null
-      && this.view.phase !== 'chooseDraw' && this.picked.length > 0;
+      && this.view.phase !== 'chooseDraw' && this.picked.length > 1;
     this.preview.hidden = !visible;
     if (!visible) return;
     const { phase, closedPile, canTakePile } = this.view;
     const cards = this.myTurn && phase === 'draw' && closedPile && canTakePile ? this.offered : this.picked;
     const meld = layMeld(cards, meldRules(this.view));
-    this.previewCards.style.setProperty('--preview-count', String(Math.min(cards.length, 10)));
     this.previewCards.replaceChildren(...(meld?.cards ?? cards).map((card, index) =>
       h('figure', { className: meld?.wilds.includes(index) ? 'wild' : '' },
         h('span', { className: 'face', role: 'img', ariaLabel: cardName(card) }, createFront(card)),
@@ -657,7 +657,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   protected override get resizeForPrompt(): boolean {
-    return super.resizeForPrompt || this.railWidth > 0;
+    return true;
   }
 
   protected override get canShowOtherHands(): boolean {
@@ -1175,7 +1175,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.held.setCardWidth(cardWidth);
     const seats = view.handCounts.length;
     const handHeight = this.handHeight(handWidth, cardWidth) + (lying && low ? 6 : 12);
-    const prompt = lying ? (low ? 44 : 58) : 88;
+    const prompt = Math.max(this.prompt.offsetHeight + 6, lying ? (low ? 44 : 58) : 88);
     // Ao abrir a mesa, tudo já aparece no lugar; só as mudanças seguintes são animadas.
     const first = this.table === null;
     const area = railWidth
@@ -1195,7 +1195,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       : outside
       ? outsideLayout(plan, cardWidth, seats, this.facing)
       : tableLayout(
-          { width, height, cardWidth, handHeight },
+          { width, height, cardWidth, handHeight, promptHeight: prompt },
           { seats, ours: sizes([this.team]), opponents: sizes(this.teams.slice(1)), style: this.meldStyle },
         ));
     this.piles = arenaGeometry
@@ -1301,8 +1301,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   private orientedHand(geometry: Geometry, side: Side, count: number): HandPose {
-    const scale = 0.65;
-    const cardWidth = geometry.cardWidth * scale;
+    const compact = geometry.width < 600 || geometry.height <= VERY_LOW;
+    const cardWidth = Math.min(geometry.cardWidth * 0.65, compact ? 22 : 44);
+    const scale = cardWidth / geometry.cardWidth;
     const { width, height } = this.playingSurface(geometry.arena);
     const edgeLength = side === 2 ? width : height;
     const origin = { x: 0, y: 0 };

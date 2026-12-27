@@ -82,6 +82,8 @@ export interface TableSize {
   cardWidth: number;
   /** Altura da mão deste lugar. */
   handHeight: number;
+  /** Espaço reservado para os avisos e controles acima da mão. */
+  promptHeight?: number;
 }
 
 /** O que está na mesa e muda a divisão do espaço, no celular em pé. */
@@ -137,7 +139,7 @@ type Sit = (side: Side, x: number, y: number, maxWidth: number) => void;
 type People = Pick<TableLayout, 'pills' | 'hands'>;
 
 function wide(
-  { width, height, cardWidth, handHeight }: TableSize,
+  { width, height, cardWidth, handHeight, promptHeight }: TableSize,
   { seats }: TableContent,
   strip: number,
   sit: Sit,
@@ -145,7 +147,7 @@ function wide(
 ): TableLayout {
   const low = height <= VERY_LOW;
   const pileHeight = cardWidth * 1.4 * (low ? 0.84 : 0.72);
-  const bottom = height - handHeight - (low ? 44 : 58);
+  const bottom = height - handHeight - (promptHeight ?? (low ? 44 : 58));
   const top = MARGIN + pileHeight + 8;
   const rim = { x: MARGIN, y: MARGIN + pileHeight * 0.32, width: width - 2 * MARGIN, height: 0 };
   rim.height = bottom - rim.y;
@@ -177,7 +179,7 @@ function wide(
 }
 
 function tall(
-  { width, height, cardWidth, handHeight }: TableSize,
+  { width, height, cardWidth, handHeight, promptHeight = 88 }: TableSize,
   content: TableContent,
   strip: number,
   sit: Sit,
@@ -186,7 +188,7 @@ function tall(
   const { seats } = content;
   const full = { x: MARGIN, width: width - 2 * MARGIN };
   const top = HEADER + 4;
-  const bottom = height - handHeight - 88;
+  const bottom = height - handHeight - promptHeight;
   const pilesHeight = cardWidth * 1.4 * (height < LOW ? 0.5 : 0.62) + 14;
   const room = bottom - top - pilesHeight;
   const head = strip + 8;

@@ -38,10 +38,17 @@ let deck = pick(decks, readSaved('deck'));
 const savedBack = readSaved('back');
 let back = backs.find(({ id }) => id === savedBack);
 let reducedHand = readSaved('reduced-hand') === 'on';
+export type MiniBackground = 'classic' | 'neutral';
+let miniBackground: MiniBackground = readSaved('mini-background') === 'classic' ? 'classic' : 'neutral';
 
 export const currentDeck = () => deck;
 export const currentBack = () => back ?? backs[reducedHand ? 1 : 0]!;
 export const hasReducedHand = () => reducedHand;
+export const currentMiniBackground = () => miniBackground;
+export function chooseMiniBackground(option: MiniBackground): void {
+  miniBackground = option;
+  writeSaved('mini-background', option);
+}
 export function chooseDeck(option: ArtOption): void {
   deck = option;
   writeSaved('deck', option.id);

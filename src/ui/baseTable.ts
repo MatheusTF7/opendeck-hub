@@ -4,7 +4,7 @@ import type { Seat } from '../core/table';
 import { readSaved, writeSaved } from '../net/storage';
 import { isArenaWide } from './arenaLayout';
 import type { Rect } from './buracoLayout';
-import { hasReducedHand } from './cardArt';
+import { currentMiniBackground, hasReducedHand } from './cardArt';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, fanOf } from './handLayout';
@@ -162,7 +162,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
         void this.layout();
       },
       () => {
-        this.board.toggleAttribute('data-reduced-hand', hasReducedHand());
+        this.applyDeckStyle();
         for (const scene of this.scenes) scene.refreshArt();
       },
       () => this.port.deal,
@@ -182,7 +182,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       this.dialog,
       menu.dialog,
     );
-    this.board.toggleAttribute('data-reduced-hand', hasReducedHand());
+    this.applyDeckStyle();
     this.otherHands.input.checked = this.showOtherHands;
     menu.extras.append(this.otherHands.field);
     // Esc não pode fechar o resultado: sem ele não há como seguir.
@@ -190,6 +190,12 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.view = port.viewFor(port.seat ?? 0);
     this.showTableView();
     root.replaceChildren(this.board);
+  }
+
+  private applyDeckStyle(): void {
+    const mini = hasReducedHand();
+    this.board.toggleAttribute('data-reduced-hand', mini);
+    this.board.toggleAttribute('data-neutral-mini', mini && currentMiniBackground() === 'neutral');
   }
 
   protected createScene(): CardScene {
