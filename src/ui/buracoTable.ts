@@ -1419,7 +1419,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const button = (this.meldButtons[this.meldsShown++] ??= h('button', { type: 'button' }, h('span')));
     const hint = fits ? (team === this.team ? 'fits' : 'serves') : fits === false ? 'faded' : '';
     const kind = markTakes ? 'takes' : preview ? 'preview' : hint;
-    button.className = `meld ${columns ? 'column' : 'row'} ${kind}`;
+    const separate = meld.kind === 'set' && this.view.melds[team]!.some((other) =>
+      other !== meld && other.kind === 'set' && rankOf(other.cards[0]!) === rankOf(meld.cards[0]!),
+    );
+    button.className = `meld team-${team} ${columns ? 'column' : 'row'} ${kind}`;
+    button.classList.toggle('separate', separate);
     // Cartas pequenas: o selo não pode cobrir os índices.
     const small = !columns && !mini && rect.height < 44;
     button.classList.toggle('small', small);

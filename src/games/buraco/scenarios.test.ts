@@ -44,6 +44,19 @@ test('Mesa cheia tem jogos dos três jogadores e aceita encaixe', () => {
   expect(match.viewFor(0).melds[0]![1]!.cards).toContain('JH');
 });
 
+test.each([
+  { action: { type: 'meld', cards: ["KH'", "KC'", "KD'"] }, sizes: [3, 3] },
+  { action: { type: 'meld', cards: ["KH'", "KC'", "KD'"], meld: 3 }, sizes: [6] },
+])('a troca de turno preserva a escolha de baixar ou juntar os reis ($sizes)', ({ action, sizes }) => {
+  const match = fullTable.create();
+  match.dispatch(0, action);
+  match.dispatch(0, { type: 'discard', card: "AH'" });
+  const next = match.viewFor(1);
+  expect(next.turn).toBe(1);
+  const kings = next.melds[0]!.filter(({ cards }) => cards.includes('KH') || cards.includes("KH'"));
+  expect(kings.map(({ cards }) => cards.length)).toEqual(sizes);
+});
+
 test('Descarte fechado permite pegar a pilha com um jogo novo ou com um encaixe', () => {
   const fresh = closedPile.create();
   expect(fresh.viewFor(0)).toMatchObject({ phase: 'draw', canTakePile: true, pileCount: 4, pile: ['KC', '6S'] });

@@ -65,7 +65,7 @@ export const buracoScenarios = [
       return Match.fromState(buraco, makeTable({
         seats: 3,
         otherHandSize: 4,
-        hand: ['JH', "QH'", "KH'", "AH'", "10S'", "JS'", "9H'", "10H'", "JD'", "10D'", "2D'", "KC'"],
+        hand: ['JH', "QH'", "KH'", "AH'", "10S'", "JS'", "9H'", "10H'", "JD'", "10D'", "2D'", "KC'", "KD'"],
         pile: ["8D'", "JC'", "5C'", "KS'", "9D'", "5D'", "3C'", "QC'", "8C'"],
         melds: [
           [
