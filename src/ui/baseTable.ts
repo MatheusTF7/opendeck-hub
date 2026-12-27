@@ -15,8 +15,8 @@ import { checkField, leaveFullscreen, tableMenu } from './tableMenu';
 
 export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
 
-export type TableView = 'classic' | 'outside' | 'arena';
-const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3ª pessoa', arena: 'Arena' };
+export type TableView = 'classic' | 'outside' | 'fixed' | 'arena';
+const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3D', fixed: '2.5D', arena: 'Arena' };
 const OTHER_HANDS_KEY = 'arena-hands';
 const TABLE_VIEW_ICON =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">' +
@@ -85,7 +85,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly controls = h('div', { className: 'controls' });
   protected readonly dialog = h('dialog', { className: 'result' });
   private readonly error = notice('action-notice');
-  private readonly prompt = h('div', { className: 'prompt' }, this.error.element, this.status, this.controls);
+  protected readonly prompt = h('div', { className: 'prompt' }, this.error.element, this.status, this.controls);
   private readonly arenaPlayers = h('ul', { className: 'arena-players', ariaLabel: 'Jogadores da mesa' });
   private readonly arenaSurface = h('div', { className: 'arena-surface', ariaHidden: 'true' });
   private readonly arenaSlotLayer = h('div', { className: 'arena-slots' });
@@ -108,7 +108,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly menu: ReturnType<typeof tableMenu>;
   private readonly resize = new ResizeObserver(() => void this.layout());
   private readonly promptResize = new ResizeObserver(() => {
-    if (this.arena) void this.layout();
+    if (this.resizeForPrompt) void this.layout();
   });
 
   protected view: View;
@@ -363,6 +363,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return this.tableView === 'arena';
   }
 
+  protected get resizeForPrompt(): boolean {
+    return this.arena;
+  }
+
   protected get canShowOtherHands(): boolean {
     return this.arena;
   }
@@ -485,6 +489,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   /** Uma carta da mão foi solta sobre o lixo. */
   protected drop(_card: Card): void {}
 
+  protected outsideHand({ width, height, cardWidth }: Geometry, at: Point): boolean {
+    return at.y < height - this.handHeight(width, cardWidth) - 16;
+  }
+
   private activeDropArea(geometry: Geometry): Rect | null {
     return this.busy || this.awaiting || this.concealed ? null : this.dropArea(geometry);
   }
@@ -535,9 +543,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       if (this.dragging) this.returnToHand();
       return;
     }
-    const { width, height, cardWidth } = this.geometry;
-    const lifted =
-      at.y < height - this.handHeight(width, cardWidth) - 16 && this.activeDropArea(this.geometry) !== null;
+    const lifted = this.outsideHand(this.geometry, at) && this.activeDropArea(this.geometry) !== null;
     if (lifted) {
       this.dragging = { card, at, lifted };
       void this.layout(60);

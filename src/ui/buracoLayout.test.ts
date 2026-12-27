@@ -149,6 +149,30 @@ test.each(screens)('%s: girada e inclinada, a mesa inteira continua à vista', (
   }
 });
 
+test('o zoom amplia a projeção e permite deslocar a mesa sem deixar espaço vazio nas bordas', () => {
+  const area = { x: 8, y: 54, width: 500, height: 290 };
+  const plan = tablePlan(area);
+  const angle = { yaw: 12, tilt: TILT.start };
+  const fit = cameraOver(area, plan, angle);
+  const closer = cameraOver(area, plan, angle, 2);
+  const point = { x: plan.x + 32, y: plan.y + 40 };
+  const initial = fit.project(point);
+  const centerX = area.x + area.width / 2;
+  const centerY = area.y + area.height / 2;
+  expect(closer.project(point).x).toBeCloseTo(centerX + (initial.x - centerX) * 2);
+  expect(closer.project(point).y).toBeCloseTo(centerY + (initial.y - centerY) * 2);
+
+  const moved = cameraOver(area, plan, angle, 2, { x: 20, y: -30 });
+  expect(moved.project(point).x - closer.project(point).x).toBeCloseTo(20);
+  expect(moved.project(point).y - closer.project(point).y).toBeCloseTo(-30);
+  const limited = cameraOver(area, plan, angle, 2, { x: 4_000, y: -4_000 });
+  expect(limited.pan.x).toBeLessThanOrEqual(area.width / 2);
+  expect(limited.pan.y).toBeGreaterThanOrEqual(-area.height / 2);
+  const reset = cameraOver(area, plan, angle, 1, limited.pan);
+  expect(reset.pan).toEqual({ x: 0, y: 0 });
+  expect(reset.project(point)).toEqual(initial);
+});
+
 test('reduzidas, as cartas de um jogo não se cobrem e deixam lugar para o selo', () => {
   const area = { x: 10, y: 20, width: 350, height: 170 };
   const { scale, columns, mini, melds } = packMelds([13, 7, 5, 4, 3], area, 71, 'compact');

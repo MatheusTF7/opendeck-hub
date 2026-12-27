@@ -294,14 +294,22 @@ export interface Camera {
   /** `depth` px abaixo do tampo, para desenhar a espessura dele. */
   transform(depth?: number): string;
   origin: string;
+  /** Deslocamento aplicado, limitado ao que pode se mover na área visível. */
+  pan: Point;
   /** Onde um ponto do tampo aparece na tela. */
   project(point: Point): Point;
 }
 
 const centerOf = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
 
-/** Enquadra a mesa: gire quanto girar, ela aparece inteira e no meio da área. */
-export function cameraOver(area: Rect, plan: Rect, { yaw, tilt }: CameraAngle): Camera & { scale: number } {
+/** Enquadra a mesa e aplica a aproximação sobre a projeção. */
+export function cameraOver(
+  area: Rect,
+  plan: Rect,
+  { yaw, tilt }: CameraAngle,
+  zoom = 1,
+  pan: Point = { x: 0, y: 0 },
+): Camera & { scale: number } {
   const center = centerOf(plan);
   const target = centerOf(area);
   const distance = Math.max(area.height, area.width * 0.6) * DISTANCE;
@@ -330,16 +338,25 @@ export function cameraOver(area: Rect, plan: Rect, { yaw, tilt }: CameraAngle): 
     if (right - left <= area.width && bottom - top <= area.height) scale += step;
   }
   const { left, right, top, bottom } = bounds(scale);
-  const move = { x: target.x - center.x - (left + right) / 2, y: target.y - center.y - (top + bottom) / 2 };
+  const clampPan = (offset: number, viewSize: number, tableSize: number) => {
+    const extra = Math.max((zoom * tableSize - viewSize) / 2, 0);
+    return extra === 0 ? 0 : Math.min(Math.max(offset, -extra), extra);
+  };
+  const offset = { x: clampPan(pan.x, area.width, right - left), y: clampPan(pan.y, area.height, bottom - top) };
+  const move = {
+    x: target.x - center.x - (zoom * (left + right)) / 2 + offset.x,
+    y: target.y - center.y - (zoom * (top + bottom)) / 2 + offset.y,
+  };
   return {
     scale,
+    pan: offset,
     origin: `${center.x}px ${center.y}px`,
     transform: (depth = 0) =>
-      `translate(${move.x}px, ${move.y}px) perspective(${distance}px) rotateX(${tilt}deg) ` +
+      `translate(${move.x}px, ${move.y}px) scale(${zoom}) perspective(${distance}px) rotateX(${tilt}deg) ` +
       `translateZ(${-depth}px) rotateZ(${yaw}deg) scale(${scale})`,
     project({ x, y }) {
       const seen = see(scale, { x: x - center.x, y: y - center.y });
-      return { x: center.x + move.x + seen.x, y: center.y + move.y + seen.y };
+      return { x: center.x + move.x + zoom * seen.x, y: center.y + move.y + zoom * seen.y };
     },
   };
 }

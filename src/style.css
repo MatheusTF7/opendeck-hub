@@ -708,11 +708,13 @@ h1:focus { outline: none; }
 }
 
 /* Em terceira pessoa: um tampo só, inclinado, que gira com o dedo. A mão fica fora dele, de frente. */
+.camera-frame { display: contents; }
+.outside .camera-frame { position: absolute; inset: 0; display: block; }
 .facing { position: absolute; inset: 0; pointer-events: none; }
 .held { pointer-events: none; }
 .held .card { pointer-events: auto; animation: appear 0.25s; }
 .board:not(.outside) :is(.slab, .turns) { display: none; }
-.board.outside { touch-action: none; cursor: grab; }
+.board.rotatable { touch-action: none; cursor: grab; }
 .board.turning { cursor: grabbing; }
 .outside .over { z-index: 200; }
 .outside .prompt { z-index: 210; }
@@ -727,6 +729,51 @@ h1:focus { outline: none; }
 .buraco.outside .plate { padding-inline: 9px; font-size: 0.75rem; }
 .turns { position: absolute; z-index: 2; left: 8px; right: 8px; display: flex; justify-content: space-between; pointer-events: none; }
 .turns .exit { display: grid; place-items: center; width: 44px; min-width: 0; padding: 0; background: var(--table-deep); pointer-events: auto; }
+.buraco.outside-wide::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: var(--outside-rail);
+  border-left: 1px solid var(--line);
+  background: #102a32;
+  pointer-events: none;
+}
+.buraco.outside-wide > header .table-view {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  z-index: 5;
+  width: 48px;
+  min-height: 44px;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.625rem;
+}
+.buraco.outside-wide .turns {
+  left: 62px;
+  right: calc(var(--outside-rail) + 8px);
+  justify-content: center;
+  gap: 4px;
+}
+.buraco.outside-wide .turns .exit { width: 40px; }
+.buraco.outside-wide .score {
+  top: 54px;
+  bottom: auto;
+  left: calc(100% - var(--outside-rail) + 10px);
+  right: 10px;
+  width: auto;
+  gap: 6px;
+}
+.buraco.outside-wide .prompt {
+  left: calc(100% - var(--outside-rail) + 6px);
+  right: 6px;
+  min-height: 0;
+  grid-auto-flow: row;
+  justify-content: normal;
+  gap: 5px;
+  text-align: center;
+}
+.buraco.outside-wide .controls { width: 100%; flex-wrap: wrap; }
 @keyframes appear { from { opacity: 0; } }
 
 /* Um jogo da mesa, ou o lixo, de perto. */
