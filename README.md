@@ -21,6 +21,7 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 - `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` divide a mesa do buraco entre os jogadores e arruma os jogos baixados, `buracoInspector.ts` abre um jogo ou o lixo para ver de perto, e `handLayout.ts` cuida da mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) `lobby.ts` (a sala, com os lugares em volta da mesa) e `network.ts` (a conexão, entre a sala e a mesa).
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`, ou `qrLink.ts` quando a apresentação é por QR code, no formato de `qrSignal.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
+- `pwa`: o que torna o site instalável e disponível sem internet.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
 - `android`: app que hospeda a sala. A `Room` roda na página do app (`src/net/appHost.ts`); o plugin nativo `LanHost` só cuida da rede, com um servidor HTTP e WebSocket próprio (`LocalServer.java`).
 - `src/assets`: artes das cartas, uma pasta por baralho. Cada jogador escolhe o seu, só no próprio aparelho (`cardArt.ts`, `deckPicker.ts`). Origem, licença e como incluir outro: [src/assets/README.md](src/assets/README.md).
@@ -51,6 +52,17 @@ Nas regras de cada jogo, em **Sorteios**. Os dois vêm desligados e valem tanto 
 - **Sortear lugares e duplas** (na batidinha, só lugares): refeito a cada partida. Com dois jogadores, a opção não aparece.
 - **Sortear quem começa**: vale para a primeira rodada; nas seguintes, a vez de dar as cartas passa adiante, como antes. Sem o sorteio, começa o lugar 2.
 
+## Instalar no celular ou no computador
+
+O site é um PWA: instalado, abre em tela própria, pelo ícone, e funciona sem internet.
+
+- **Android e computador** (Chrome, Edge): toque em **Instalar o OpenDeck**, na tela inicial.
+- **iPhone e iPad**: Compartilhar > **Adicionar à Tela de Início**. O app instalado não herda o nome nem as partidas salvas no navegador, e o link de uma sala abre no navegador; no app, use **Entrar em uma sala**.
+- Sem internet, dá para jogar em um aparelho só ou, na mesma rede, pela ligação por QR code.
+- Só vale para o site publicado em HTTPS (ou `localhost`), não para `npm run host`.
+
+Com internet, a página vem sempre da rede, e a versão nova chega sem reinstalar. O service worker é `pwa/sw.js`; `pwa/plugin.ts` inclui nele a lista de arquivos do build. Os ícones ficam em `public/` e são desenhados por `pwa/icons.mjs`.
+
 ## Jogar pelo site
 
 Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
@@ -70,7 +82,7 @@ Dispensa o serviço de apresentação. O anfitrião toca em **Sem internet** (ou
 1. O convidado toca em **Entrar em uma sala** e lê o QR code do anfitrião. Também dá para ler com a câmera do celular e abrir o link.
 2. O celular dele mostra outro QR code, que o anfitrião lê na mesma tela.
 
-- Todos precisam estar na mesma rede. A internet só é usada para abrir o site.
+- Todos precisam estar na mesma rede. A internet só é usada para abrir o site pela primeira vez; depois, ele fica guardado no aparelho.
 - Os dois precisam de câmera, e o site, de HTTPS (ou `localhost`).
 - Quedas curtas voltam sozinhas. Se alguém recarregar a página ou a ligação se perder, repita a leitura (na mesa, pelo botão de sair, que no buraco fica no menu ☰, em **Ligar de novo quem caiu**); o lugar é o mesmo. Se o anfitrião recarregar, todos se ligam de novo.
 

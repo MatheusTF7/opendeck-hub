@@ -5,6 +5,7 @@ import { backUrl } from './cardArt';
 import { describePlayers } from './choices';
 import { covers, fan, type Cover } from './covers';
 import { h } from './dom';
+import { installCard } from './install';
 import type { Page } from './navigation';
 import { action, linkCard } from './shell';
 import { tableOf } from './tables';
@@ -12,13 +13,15 @@ import { tableOf } from './tables';
 interface HomeOptions {
   /** Partidas em andamento neste aparelho. */
   unfinished: { match: AnyMatch; where: string; onResume: () => void }[];
+  /** Só o site publicado se instala. */
+  canInstall: boolean;
   onGame(gameId: string): void;
   onYou(): void;
   /** Sem isto, este aparelho só pode criar salas. */
   onJoin?: () => void;
 }
 
-export function homePage({ unfinished, onGame, onYou, onJoin }: HomeOptions): Page {
+export function homePage({ unfinished, canInstall, onGame, onYou, onJoin }: HomeOptions): Page {
   const poster = ([id, cover]: [string, Cover]) => {
     const game = findGame(id)!;
     const element = h(
@@ -44,7 +47,7 @@ export function homePage({ unfinished, onGame, onYou, onJoin }: HomeOptions): Pa
     h('header', { className: 'bar' }, h('span', { className: 'brand' }, 'OpenDeck'), you),
     h(
       'div',
-      { className: 'resumes', hidden: unfinished.length === 0 },
+      { className: 'resumes' },
       ...unfinished.map(({ match, where, onResume }) =>
         linkCard(
           'Continuar partida',
@@ -52,6 +55,7 @@ export function homePage({ unfinished, onGame, onYou, onJoin }: HomeOptions): Pa
           onResume,
         ),
       ),
+      ...(canInstall ? [installCard()] : []),
     ),
     h('h1', {}, 'Qual vai ser o jogo?'),
     h('div', { className: 'posters' }, ...Object.entries(covers).map(poster)),

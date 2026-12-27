@@ -3,7 +3,7 @@ import { readSaved, writeSaved } from '../net/storage';
 
 /** Todos os baralhos têm a mesma proporção e moldura: o recorte em style.css serve para todos. */
 const files = import.meta.glob<string>(
-  ['../assets/{classic-color,classic-ghost,modern-custom}/*.svg', '../assets/backs/*.svg', '!../assets/**/*-plain.svg'],
+  ['../assets/{classic-color,classic-ghost,modern-custom}/*.svg', '../assets/backs/*.svg', '!../assets/**/*-plain.svg', '!../assets/backs/{back-red,back-blue,back-*-min,empty-card}.svg'],
   { eager: true, query: '?url', import: 'default' },
 );
 

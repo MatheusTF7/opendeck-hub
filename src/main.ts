@@ -13,6 +13,7 @@ import { gamePage, localPage, rulesPage } from './ui/gamePages';
 import type { GameChoice } from './ui/choices';
 import { showDraw } from './ui/drawNotice';
 import { homePage } from './ui/home';
+import { setUpInstall } from './ui/install';
 import { joinPage } from './ui/joinPage';
 import { Navigation, setHash, type Page, type Screen } from './ui/navigation';
 import { NetworkGame } from './ui/network';
@@ -65,6 +66,7 @@ function home(): Page {
       ...(local ? [{ match: local.match, where: 'neste aparelho', onResume: () => showTable(local) }] : []),
       ...(room ? [{ match: room, where: 'na sua sala', onResume: () => void openRoom() }] : []),
     ],
+    canInstall: isSite,
     onGame: (game) => navigation.go({ at: 'game', game }),
     onYou: () => navigation.go({ at: 'you' }),
     // O app só hospeda; no PC há uma sala só, sem nada para ler ou digitar.
@@ -192,6 +194,8 @@ function joinByQr(offer: string): void {
     },
   });
 }
+
+if (isSite) setUpInstall();
 
 const invite = isSite ? inviteIn(location.hash) : null;
 if (invite?.kind === 'offer' || (invite && HAS_SIGNAL)) accept(invite);

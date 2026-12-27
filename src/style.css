@@ -141,6 +141,7 @@ h1:focus { outline: none; }
 
 .hub h1 { margin: 6px 0 -4px; font-size: 1.75rem; }
 .resumes { display: grid; gap: 10px; }
+.resumes:not(:has(> :not([hidden]))) { display: none; }
 .you-button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px 0 14px; border: 0; border-radius: 22px; background: var(--panel); font-weight: 650; }
 .you-button img { width: 22px; height: 31px; border-radius: 3px; }
 .posters { flex: 1; display: flex; flex-direction: column; gap: 10px; }
