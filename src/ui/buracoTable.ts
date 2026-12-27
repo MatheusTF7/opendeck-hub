@@ -105,6 +105,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private piles: LaidPiles | null = null;
   private readonly tags = h('div', { className: 'tags' });
   private readonly roundCounter = h('span', { className: 'round-counter' });
+  private readonly announcement = h('span', { className: 'banner buraco-announcement', hidden: true });
   private readonly rim = h('div', { className: 'rim' });
   private readonly zones = [createZone(), createZone()] as const;
   private readonly previewCards = h('div', { className: 'faces' });
@@ -175,7 +176,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.listenTurns();
     this.menu.button.classList.add('last');
     this.addOptions();
-    this.board.append(this.preview, this.inspector.dialog);
+    this.board.append(this.preview, h('div', { role: 'status' }, this.announcement), this.inspector.dialog);
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
   }
@@ -257,6 +258,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const untouched = pileCount === 0 && melds.flat().length === 0;
     if (round === 1 && phase === 'draw' && untouched && new Set(handCounts).size === 1) {
       await this.startRound();
+    } else {
+      const turn = this.waitingFor(this.view);
+      if (turn !== null && this.isFino(turn)) {
+        this.drawTable();
+        await this.layout(0);
+        await this.announceFino(turn);
+      }
     }
   }
 
@@ -367,7 +375,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'fino':
           this.drawTable();
-          await this.announce(`${this.name(event.seat)} ficou com uma carta!`, 1_300);
+          await this.announceFino(event.seat);
           break;
         case 'discarded':
           this.source = event.seat;
@@ -397,10 +405,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         case 'roundEnded': {
           const { winner } = event.result;
           this.drawTable();
-          this.status.textContent =
-            winner === null ? 'As cartas acabaram' : this.wentOut(winner, event.result.atOnce);
           await this.layout();
-          await this.pause(1_800);
+          if (winner === null) await this.announce('As cartas acabaram', 1_800);
+          else {
+            this.inspector.close();
+            this.menu.dialog.close();
+            await this.announceCentered(this.wentOut(winner, event.result.atOnce));
+          }
           break;
         }
       }
@@ -416,6 +427,20 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private async announce(text: string, ms: number): Promise<void> {
     this.status.textContent = text;
     await this.pause(ms);
+  }
+
+  private announceFino(seat: Seat): Promise<void> {
+    return this.announceCentered(`${this.name(seat)} está de fino!`);
+  }
+
+  private async announceCentered(text: string): Promise<void> {
+    if (this.closed) return;
+    this.status.textContent = '';
+    this.announcement.hidden = false;
+    this.announcement.textContent = text;
+    await this.pause(1_800);
+    this.announcement.hidden = true;
+    this.announcement.textContent = '';
   }
 
   /** No começo da rodada, cada dupla emburricada é avisada para todos. */

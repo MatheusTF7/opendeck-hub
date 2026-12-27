@@ -354,13 +354,14 @@ function lay(state: BuracoState, seat: Seat, cards: Card[], index: unknown): Bur
 }
 
 /** Depois de baixar: sai do emburricado, pega o morto, bate, ou garante que ainda dá para descartar. */
-function afterLaying(state: BuracoState, seat: Seat): BuracoEvent[] {
+function afterLaying(state: BuracoState, seat: Seat, previousCount: number): BuracoEvent[] {
   const team = sideOf(state, seat);
   const left = state.hands[seat]!.length;
   const events: BuracoEvent[] = [];
+  if (previousCount > 1 && left === 1) events.push({ type: 'fino', seat });
   if (state.buried[team]) {
     const points = meldPoints(state.melds[team]!);
-    if (points < state.opening[team]!) return [];
+    if (points < state.opening[team]!) return events;
     state.buried[team] = false;
     state.before = null;
     events.push({ type: 'opened', seat, points });
@@ -471,6 +472,7 @@ function takePile(state: BuracoState, seat: Seat, rawCards: unknown, meld: unkno
   if (!top) throw new RuleError('A pilha de descarte está vazia');
   const events: BuracoEvent[] = [{ type: 'tookPile', seat, cards }];
   const { closedPile } = state.config;
+  const previousCount = state.hands[seat]!.length;
   const used = closedPile ? ownCards(state, seat, rawCards ?? []) : [];
   if (closedPile) rememberBefore(state, seat);
   state.swapping = cards.length === 1 && state.hands[seat]!.length === 1;
@@ -484,17 +486,18 @@ function takePile(state: BuracoState, seat: Seat, rawCards: unknown, meld: unkno
   }
   events.push(lay(state, seat, [top, ...used], meld));
   state.hands[seat] = [...without(state.hands[seat]!, used), ...cards.slice(0, -1)];
-  return [...events, ...afterLaying(state, seat)];
+  return [...events, ...afterLaying(state, seat, previousCount)];
 }
 
 function putDown(state: BuracoState, seat: Seat, rawCards: unknown, meld: unknown): BuracoEvent[] {
   requireTurn(state, seat, 'play', 'Compre antes de baixar');
   const cards = ownCards(state, seat, rawCards);
   if (cards.length === 0) throw new RuleError('Escolha as cartas');
+  const previousCount = state.hands[seat]!.length;
   rememberBefore(state, seat);
   const event = lay(state, seat, cards, meld);
   state.hands[seat] = without(state.hands[seat]!, cards);
-  return [event, ...afterLaying(state, seat)];
+  return [event, ...afterLaying(state, seat, previousCount)];
 }
 
 function discard(state: BuracoState, seat: Seat, card: unknown): BuracoEvent[] {

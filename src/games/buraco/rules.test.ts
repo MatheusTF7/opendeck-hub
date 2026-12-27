@@ -228,6 +228,13 @@ describe('buraco', () => {
     expect(state.last).toMatchObject({ winner: 1 });
   });
 
+  test('avisa quando o jogador fica de fino ao baixar cartas', () => {
+    const state = table('QH KD', afterMorto(CLEAN));
+    expect(act(state, 1, { type: 'meld', cards: ['QH'], meld: 0 }))
+      .toMatchObject([{ type: 'melded' }, { type: 'fino', seat: 1 }]);
+    expect(state.hands[1]).toEqual(['KD']);
+  });
+
   test('monte vazio: um morto entra no lugar; sem morto, a rodada acaba', () => {
     const state = table('KD 9C', { stock: [], mortos: [cards('3S 4S')] });
     act(state, 1, { type: 'discard', card: 'KD' });

@@ -3,7 +3,7 @@ import { buildDeck, RANKS } from '../../core/cards';
 import type { BuracoState } from './rules';
 import { buracoScenarios } from './scenarios';
 
-const [buried, fullTable, closedPile, roundOver] = buracoScenarios;
+const [buried, fullTable, closedPile, roundOver, fino] = buracoScenarios;
 
 test.each(buracoScenarios)('$title abre sempre com o mesmo baralho completo', ({ create }) => {
   const saved = create().serialize();
@@ -76,4 +76,13 @@ test('Fim de rodada abre no resultado de uma batida e permite avançar', () => {
   expect(match.viewFor(0).pile.at(-1)).toBe('QD');
   match.dispatch(0, { type: 'nextRound' });
   expect(match.viewFor(0)).toMatchObject({ round: 3, phase: 'draw', melds: [[], []] });
+});
+
+test('De fino começa com uma carta e permite bater e avançar para a rodada 3', () => {
+  const match = fino.create();
+  expect(match.viewFor(0)).toMatchObject({ round: 2, phase: 'play', turn: 0, hand: ['QD'] });
+  match.dispatch(0, { type: 'discard', card: 'QD' });
+  expect(match.viewFor(0)).toMatchObject({ phase: 'roundOver', last: { winner: 0 } });
+  match.dispatch(0, { type: 'nextRound' });
+  expect(match.viewFor(0)).toMatchObject({ round: 3, phase: 'draw' });
 });

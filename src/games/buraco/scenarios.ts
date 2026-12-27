@@ -111,15 +111,24 @@ export const buracoScenarios = [
     title: 'Fim de rodada',
     about: 'Abra direto no resultado para conferir a pontuação, analisar a mesa e avançar a rodada.',
     create() {
-      const state = makeTable({
-        seats: 2,
-        goOut: GO_OUT.clean,
-        hand: ['QD'],
-        pile: ['JS', 'KH', 'JD', '3D'],
-        melds: [[['4H', '5H', '6H', '7H', '8H', '9H', '10H']], [['6C', '7C', '8C', '9C']]],
-      });
+      const state = readyToGoOut();
       buraco.apply(state, 0, { type: 'discard', card: 'QD' });
       return Match.fromState(buraco, state);
     },
   },
+  {
+    title: 'De fino',
+    about: 'Comece com uma carta. Descarte a dama de ouros para bater e avance para a rodada 3.',
+    create: () => Match.fromState(buraco, readyToGoOut()),
+  },
 ];
+
+function readyToGoOut(): BuracoState {
+  return makeTable({
+    seats: 2,
+    goOut: GO_OUT.clean,
+    hand: ['QD'],
+    pile: ['JS', 'KH', 'JD', '3D'],
+    melds: [[['4H', '5H', '6H', '7H', '8H', '9H', '10H']], [['6C', '7C', '8C', '9C']]],
+  });
+}
