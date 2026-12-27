@@ -581,6 +581,8 @@ h1:focus { outline: none; }
 /* Em coluna, só o alto da carta fica à vista: valor e naipe na mesma linha. */
 .card.index-top .index { top: 2%; left: 6%; width: auto; display: flex; align-items: center; gap: 4%; }
 .card.index-top .art { top: 29%; left: 15%; }
+.card.index-pile .index b { font-size: 0.42em; }
+.card.index-pile .index i { font-size: 0.4em; }
 
 /* Reduzida: só o valor e o naipe, ocupando a carta inteira. As medidas estão em MINI (buracoLayout.ts). */
 .card[data-mini='strip'] { height: calc(var(--card-w) * 0.62); }
@@ -621,6 +623,8 @@ h1:focus { outline: none; }
 .meld.column .near { padding: 0; background: none; }
 .meld .clean { background: #f7dc9a; color: #1f1603; }
 .meld .dirty { background: #c9d5da; color: #10242c; }
+.meld.canasta-clean { border: 2px solid #efce7b; }
+.meld.canasta-dirty { border: 2px solid #8eb9d3; }
 .meld .joins { background: var(--accent); color: #1f1603; }
 .meld.faded span { opacity: 0.55; }
 .see-pile { position: absolute; padding: 8px; border: 0; background: none; translate: -100% -100%; margin: 14px 0 0 14px; pointer-events: auto; }

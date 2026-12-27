@@ -49,7 +49,7 @@ export interface Placement extends Point {
   /** Ordem em que a carta foi selecionada na mão. */
   selectionOrder?: number;
   /** `top`: índice em linha; `corner`: índice no canto da carta da mão, inclusive no modo reduzido. */
-  index?: 'top' | 'corner';
+  index?: 'top' | 'corner' | 'pile';
   /** Só o valor e o naipe, sem a arte: um sobre o outro ou, em uma carta baixa, lado a lado. */
   mini?: 'stack' | 'strip';
   /** Destaque que não depende de toque; vira `data-mark`, com o estilo em style.css. */
@@ -238,6 +238,7 @@ class CardElement {
     }
     element.classList.toggle('index-top', corner === 'top');
     element.classList.toggle('index-corner', corner === 'corner');
+    element.classList.toggle('index-pile', corner === 'pile');
     if (mini) element.dataset.mini = mini;
     else delete element.dataset.mini;
     if (mark) element.dataset.mark = mark;

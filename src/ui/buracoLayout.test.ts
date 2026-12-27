@@ -51,15 +51,36 @@ test.each(screens)('%s: a vista 2D cresce sem reduzir nem trocar o formato dos j
       .toEqual(previous.melds.map(({ x, step }) => ({ x, step })));
     const width = size.cardWidth * packed.scale;
     const height = width * packed.ratio;
-    packed.melds.forEach(({ x, y, step }, i) => {
-      const length = (many[i]! - 1) * step;
+    packed.melds.forEach(({ x, y, step, perLine = many[i]! }, i) => {
+      const length = (perLine - 1) * step;
       expectInside(grown.ours.melds, {
         x: x - width / 2, y: y - height / 2,
         width: width + (packed.columns ? 0 : length),
-        height: height + (packed.columns ? length + FOOT : 0),
+        height: packed.columns ? height + length + FOOT : height * Math.ceil(many[i]! / perLine),
       }, style);
     });
   }
+});
+
+test('uma sequência de ás a ás quebra antes de esconder os índices', () => {
+  const area = { x: 0, y: 0, width: 244, height: 0 };
+  const packed = flowMelds([14], area, 63, 'compact', false);
+  const meld = packed.melds[0]!;
+  expect(meld.perLine).toBeLessThan(14);
+  expect(meld.step).toBeGreaterThan(63 * packed.scale * 0.6);
+  expect(packed.height).toBeGreaterThan(63 * packed.scale * packed.ratio);
+});
+
+test('a vista fixa ocupa mais altura em uma tela estreita', () => {
+  const area = { x: 6, y: 68, width: 348, height: 540 };
+  const visibleHeight = (fixed: boolean) => {
+    const plan = tablePlan(area, fixed);
+    const { project } = cameraOver(area, plan, { yaw: 0, tilt: TILT.start });
+    const x = plan.x + plan.width / 2;
+    return project({ x, y: plan.y + plan.height }).y - project({ x, y: plan.y }).y;
+  };
+  expect(visibleHeight(true)).toBeGreaterThan(visibleHeight(false));
+  expect(visibleHeight(true)).toBeLessThanOrEqual(area.height + 0.1);
 });
 
 function expectMelds(sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle, about: string): void {

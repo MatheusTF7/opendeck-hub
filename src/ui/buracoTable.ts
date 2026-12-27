@@ -69,6 +69,12 @@ const points = (value: number) => String(value).replace('-', '−');
 const FOCUS_KEY = 'buraco-focus';
 const PREVIEW_KEY = 'buraco-meld-preview';
 const COUNTING_KEY = 'buraco-counting-help';
+const CANASTA_KEY = 'buraco-canasta-indicator';
+const CANASTA_INDICATORS = [
+  { id: 'border', label: 'Borda', about: 'Dourada para limpa, azul para suja' },
+  { id: 'label', label: 'Texto', about: 'Mostra Limpa ou Suja junto ao jogo' },
+  { id: 'none', label: 'Sem destaque', about: 'O tipo fica disponível ao abrir o jogo' },
+] as const;
 const ACTIONS_INSET = 22;
 const ACTIONS_KEY = 'buraco-actions-position';
 const turnIcon = (mirrored: boolean) =>
@@ -162,6 +168,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   );
   private meldsShown = 0;
   private meldStyle = currentMeldStyle();
+  private canastaIndicator = CANASTA_INDICATORS.find(({ id }) => id === readSaved(CANASTA_KEY))?.id ?? 'border';
   private focusing = readSaved(FOCUS_KEY) !== 'off';
   private showPreview = readSaved(PREVIEW_KEY) !== 'off';
   private countingHelp = readSaved(COUNTING_KEY) !== 'off';
@@ -273,6 +280,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       optionsField('Jogos na mesa', 'meld-style', MELD_STYLES, this.meldStyle, (style) => {
         chooseMeldStyle(style);
         this.meldStyle = style;
+        void this.layout();
+      }),
+      optionsField('Indicação de canastras', 'canasta-indicator', CANASTA_INDICATORS, this.canastaIndicator, (indicator) => {
+        this.canastaIndicator = indicator;
+        writeSaved(CANASTA_KEY, indicator);
         void this.layout();
       }),
       focus.field,
@@ -1545,7 +1557,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const clip = railWidth
       ? { x: 0, y: 50, width: width - railWidth, height: Math.max(height - 50, 0) }
       : { x: 0, y: lying ? 0 : 60, width, height: area.y + area.height + 12 - (lying ? 0 : 60) };
-    const plan = tablePlan(area);
+    const plan = tablePlan(area, this.tableView === 'fixed');
     this.stand = outside ? { area, clip, plan, camera: cameraOver(area, plan, this.angle) } : null;
     this.cameraFrame.style.clipPath = outside
       ? `inset(${clip.y}px ${width - clip.width}px ${Math.max(height - clip.y - clip.height, 0)}px 0)`
@@ -1557,7 +1569,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       ? { ...arenaBuraco(arenaGeometry.arena, cardWidth, seats, lying), wide: lying, strip: 22, rim: null, pills: {}, hands: {}, pilesGap: 0 }
       : outside
       ? outsideLayout(plan, cardWidth, seats, this.facing)
-      : overhead ? overheadLayout(size, content) : tableLayout(size, content));
+      : overhead ? overheadLayout(size, content, this.canastaIndicator === 'label') : tableLayout(size, content));
     if (overhead) {
       const rim = table.rim!;
       height = Math.max(height, rim.y + rim.height + handHeight + prompt + OVERHEAD_HAND_GAP);
@@ -1814,20 +1826,26 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       .map((index) => ({ index, meld: melds[index]! }));
     if (shown.length === 0) return [];
     const sizes = shown.map(({ meld }) => meld.cards.length);
-    const packed = this.overhead
-      ? flowMelds(sizes, field.melds, cardWidth, this.meldStyle)
+    const labels = this.canastaIndicator === 'label';
+    const flow = this.overhead || this.outside ? flowMelds(sizes, field.melds, cardWidth, this.meldStyle, labels) : null;
+    const fitted = this.overhead ? null
       : packMelds(sizes, field.melds, cardWidth, this.meldStyle, this.outside ? OUTSIDE_LARGEST : undefined);
+    const packed = flow && (fitted === null || (flow.height <= field.melds.height &&
+      (flow.scale >= fitted.scale || flow.melds.some(({ perLine }, i) => perLine !== undefined && perLine < sizes[i]!))))
+      ? flow
+      : fitted!;
     const { scale, columns, visible, mini, ratio } = packed;
     const w = cardWidth * scale;
     const height = w * ratio;
     // Em terceira pessoa, os jogos ficam no meio do lugar de cada um.
-    const ends = packed.melds.map(({ y, step }, i) =>
-      y + height / 2 + (columns ? (shown[i]!.meld.cards.length - 1) * step + FOOT : 0),
-    );
+    const ends = packed.melds.map(({ y, step, perLine }, i) => {
+      const count = sizes[i]!;
+      return y - height / 2 + (columns ? height + (count - 1) * step + FOOT : height * Math.ceil(count / (perLine ?? count)));
+    });
     const down = this.outside ? Math.max((field.melds.y + field.melds.height - Math.max(...ends)) / 2, 0) : 0;
-    const reach = packed.melds.map(({ x, step }, i) => {
-      const count = shown[i]!.meld.cards.length;
-      return x + w / 2 + (columns ? 0 : (count - 1) * step + (count >= SEALED ? TAIL : 0));
+    const reach = packed.melds.map(({ x, step, perLine }, i) => {
+      const count = sizes[i]!;
+      return x + w / 2 + (columns ? 0 : ((perLine ?? count) - 1) * step + (count >= SEALED && labels ? TAIL : 0));
     });
     const aside = this.outside && !columns
       ? Math.max((field.melds.x + field.melds.width - Math.max(...reach)) / 2, 0)
@@ -1835,23 +1853,24 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const known = new Set(this.lastKeys);
     let fresh = 0;
     return shown.flatMap(({ index, meld: { cards } }, i) => {
-      const { step } = packed.melds[i]!;
+      const { step, perLine = cards.length } = packed.melds[i]!;
       const x = packed.melds[i]!.x + aside;
       const y = packed.melds[i]!.y + down;
-      const length = (cards.length - 1) * step;
+      const length = (perLine - 1) * step;
+      const lines = Math.ceil(cards.length / perLine);
       const fits = this.fits(team, index);
       this.drawMeld(team, index, fits, columns, mini !== null, scale, {
         x: x - w / 2,
         y: y - height / 2,
         width: w + (columns ? 0 : length),
-        height: height * visible + (columns ? length : 0),
+        height: height * visible + (columns ? length : (lines - 1) * height),
       });
       return cards.map((card, at): Placement => ({
         key: card,
         from: known.has(card) || this.melded.has(card) ? undefined : this.fromSource(fresh++),
         card,
-        x: x + (columns ? 0 : at * step),
-        y: y + (columns ? at * step : 0),
+        x: x + (columns ? 0 : (at % perLine) * step),
+        y: y + (columns ? at * step : Math.floor(at / perLine) * height),
         scale,
         ...(mini ? { mini } : columns && { index: 'top' as const }),
         ...(isWild(card) && { mark: 'wild' }),
@@ -1879,6 +1898,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     if (team === this.team) button.dataset.ownMeld = String(index);
     else delete button.dataset.ownMeld;
     button.classList.toggle('separate', separate);
+    const border = canasta && this.canastaIndicator === 'border';
+    button.classList.toggle('canasta-clean', border && clean);
+    button.classList.toggle('canasta-dirty', border && !clean);
     // Cartas pequenas: o selo não pode cobrir os índices.
     const small = !columns && !mini && rect.height < 44;
     button.classList.toggle('small', small);
@@ -1912,7 +1934,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     seal.textContent = markTakes
       ? `+ ${offered.length === 1 ? cardText(offered[0]!) : offered.length}`
       : canasta
-        ? (clean ? 'Limpa' : 'Suja')
+        ? this.canastaIndicator === 'label' ? (clean ? 'Limpa' : 'Suja') : ''
         : near ? `${count}${small || mini ? '/' : ' de '}${canastaSize}` : '';
     this.position(button, rect);
     // Um botão que já está na tela não sai dela: o toque em andamento e o foco continuam.
@@ -1982,6 +2004,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         card,
         ...laid.pile[i]!,
         scale,
+        index: 'pile',
         ...(isWild(card) && { mark: 'wild' }),
         ...(canTake && { look: 'playable' as const, tap: PILE_TAP }),
       });

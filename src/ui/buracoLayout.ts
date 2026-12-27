@@ -331,11 +331,11 @@ export function cameraOver(
 }
 
 /** O tampo visto de cima, do tamanho que preenche a área quando visto do próprio lugar. */
-export function tablePlan(area: Rect): Rect {
+export function tablePlan(area: Rect, fixed = false): Rect {
   const { x, y } = centerOf(area);
   const sized = (width: number, height: number) => ({ x: x - width / 2, y: y - height / 2, width, height });
   // Longe de um quadrado, a mesa encolheria demais ao ser vista de lado.
-  const ratio = Math.min(Math.max((area.height * 1.25) / area.width, 0.62), 1.3);
+  const ratio = Math.min(Math.max((area.height * (fixed ? 1.55 : 1.35)) / area.width, 0.62), fixed ? 2.5 : 1.8);
   const whole = sized(area.width, area.width * ratio);
   const { scale } = cameraOver(area, whole, { yaw: 0, tilt: TILT.start });
   return sized(whole.width * scale, whole.height * scale);
@@ -449,12 +449,12 @@ export interface PackedMelds {
   /** Parte da altura de cada carta que a linha de baixo não cobre. */
   visible: number;
   /** Centro da primeira carta de cada jogo, e a distância até a seguinte. */
-  melds: (Point & { step: number })[];
+  melds: (Point & { step: number; perLine?: number })[];
 }
 
 /** Na vista de cima, a largura cria novas fileiras e a altura acompanha os jogos. */
 export function flowMelds(
-  sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle,
+  sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle, labels = true,
 ): PackedMelds & { height: number } {
   const columns = style === 'columns';
   const mini = style === 'compact' ? 'stack' : null;
@@ -466,20 +466,22 @@ export function flowMelds(
   let y = 0;
   let rowHeight = 0;
   const melds = sizes.map((size) => {
-    const tail = !columns && size >= SEALED ? TAIL : 0;
+    const tail = labels && !columns && size >= SEALED ? TAIL : 0;
+    const minStep = w * (mini ? 0.64 : 0.36);
+    const perLine = columns ? size : Math.min(size, Math.max(1, Math.floor((area.width - tail - w) / minStep) + 1));
     const step = columns
       ? w * COLUMN_STEP
-      : Math.max(0, Math.min(w * (mini ? 0.84 : 0.44), (area.width - tail - w) / Math.max(size - 1, 1)));
-    const length = (size - 1) * step;
+      : Math.max(0, Math.min(w * (mini ? 0.84 : 0.44), (area.width - tail - w) / Math.max(perLine - 1, 1)));
+    const length = (perLine - 1) * step;
     const width = w + (columns ? 0 : length + tail);
     if (x > 0 && x + width > area.width) {
       x = 0;
       y += rowHeight + gap;
       rowHeight = 0;
     }
-    const pose = { x: area.x + x + w / 2, y: area.y + y + h / 2, step };
+    const pose = { x: area.x + x + w / 2, y: area.y + y + h / 2, step, perLine };
     x += width + gap;
-    rowHeight = Math.max(rowHeight, h + (columns ? length + FOOT : 0));
+    rowHeight = Math.max(rowHeight, columns ? h + length + FOOT : h * Math.ceil(size / perLine));
     return pose;
   });
   return { scale, mini, ratio: 1.4, columns, visible: 1, melds, height: y + rowHeight };
@@ -488,7 +490,7 @@ export function flowMelds(
 export const OVERHEAD_HAND_GAP = 4;
 
 /** Mesa plana e rolável, com os jogadores ao redor e as pilhas entre as duas zonas. */
-export function overheadLayout(size: TableSize, content: TableContent): TableLayout {
+export function overheadLayout(size: TableSize, content: TableContent, labels = true): TableLayout {
   const { width, height, cardWidth, handHeight, promptHeight = 0 } = size;
   const sides = meldSides(content.seats);
   const strip = 24;
@@ -506,7 +508,7 @@ export function overheadLayout(size: TableSize, content: TableContent): TableLay
     return { rect, melds: inset(rect, strip), sides };
   };
   const needed = (sizes: readonly number[]) => Math.max(60,
-    flowMelds(sizes, field(top, 60, []).melds, cardWidth, content.style).height + strip + PADDING);
+    flowMelds(sizes, field(top, 60, []).melds, cardWidth, content.style, labels).height + strip + PADDING);
   const theirs = needed(content.opponents);
   const own = needed(content.ours);
   const spare = Math.max(0,
@@ -547,6 +549,7 @@ const LAST_STEP = 0.12;
 /** Altura do selo embaixo de cada coluna. */
 export const FOOT = 20;
 const ROW_GAP = 12;
+const PILE_STEP = 0.4;
 const SMALLEST = 0.1;
 
 /** Na mesa, um jogo nunca fica maior que a mão. */
@@ -729,7 +732,7 @@ export function layPiles(
   // Com alguém no meio, ele fica no centro, e cada monte, em uma ponta.
   const between = 14;
   const room = gap > 0 ? (area.width - gap) / 2 - 8 : area.width - w - mortosWidth - between;
-  const visible = closed ? 1 : Math.min(count, Math.max(Math.floor((room - w) / (w * STEP) + 0.001) + 1, 1));
+  const visible = closed ? 1 : Math.min(count, Math.max(Math.floor((room - w) / (w * PILE_STEP) + 0.001) + 1, 1));
   const step = visible > 1 ? Math.min(w * 0.5, (room - w) / (visible - 1)) : 0;
   const pileWidth = w + (Math.max(visible, 1) - 1) * step;
   const used = w + mortosWidth + between + pileWidth;
@@ -761,7 +764,7 @@ function stackPiles(area: Rect, cardWidth: number, count: number, hasMortos: boo
   const top = area.y + (area.height - 2 * h - between) / 2;
   const mortosWidth = hasMortos ? 6 + w * 0.77 : 0;
   const stock = { x: center - mortosWidth / 2, y: top + h / 2 };
-  const visible = closed ? 1 : Math.min(count, Math.max(Math.floor((area.width - w) / (w * STEP) + 0.001) + 1, 1));
+  const visible = closed ? 1 : Math.min(count, Math.max(Math.floor((area.width - w) / (w * PILE_STEP) + 0.001) + 1, 1));
   const step = visible > 1 ? Math.min(w * 0.5, (area.width - w) / (visible - 1)) : 0;
   const width = w + (Math.max(visible, 1) - 1) * step;
   const y = top + h + between + h / 2;

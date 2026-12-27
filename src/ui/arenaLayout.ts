@@ -51,7 +51,7 @@ export function arenaBuracoPiles(area: Rect, cardWidth: number, count: number, c
   const { stock, mortos, discard } = arenaBuracoSlots(area, hasMortos);
   const scale = Math.max(0.1, Math.min((stock.width - 12) * 0.64 / cardWidth, (stock.height - 27) / (cardWidth * 1.4), 1));
   const width = cardWidth * scale;
-  const step = width * 0.31;
+  const step = width * 0.4;
   const visible = closed ? 1 : Math.max(1, Math.min(count, Math.floor((discard.width - 12 - width) / step) + 1));
   const center = slotCenter(discard);
   return {
