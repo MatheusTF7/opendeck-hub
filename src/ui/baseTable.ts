@@ -499,6 +499,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return [...known, ...hand.filter((card) => !known.includes(card))];
   }
 
+  protected get ownHandSize(): number {
+    return this.view.hand.length;
+  }
+
   /** Onde soltar uma carta da mão para descartar; null quando não se pode descartar. */
   protected dropArea(_geometry: Geometry): Rect | null {
     return null;
@@ -688,7 +692,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   protected handHeight(width: number, cardWidth: number): number {
-    const count = this.view.hand.length;
+    const count = this.ownHandSize;
     // A folga é para a carta escolhida, que sobe.
     if (this.handStyle === 'fan') return fanOf(count, width, cardWidth).height + cardWidth * 1.4 * 0.2;
     const rows = this.rowsFor(count, width, cardWidth);
@@ -833,8 +837,9 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     const hand = this.ownHand();
     const placements: Placement[] = [];
     let lifted: Placement | null = null;
-    this.view.handCounts.forEach((count, seat) => {
+    this.view.handCounts.forEach((total, seat) => {
       const own = seat === this.view.seat;
+      const count = own && !this.concealed ? hand.length : total;
       const pose = this.handPose(geometry, seat, count);
       for (let i = 0; i < count; i++) {
         const { x, y, rotation, scale } = pose(i);

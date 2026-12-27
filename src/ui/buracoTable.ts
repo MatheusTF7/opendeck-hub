@@ -1,5 +1,5 @@
 import { buildDeck, RANKS, rankOf, isJoker, sortCards, type Card } from '../core/cards';
-import { layMeld } from '../core/laidMelds';
+import { layMeld, type LaidMeld } from '../core/laidMelds';
 import { dealOrder } from '../core/deal';
 import type { Seat } from '../core/table';
 import { meldOrder } from '../games/buraco/meldInfo';
@@ -66,6 +66,7 @@ const points = (value: number) => String(value).replace('-', '−');
 /** Mostra as cartas recém-obtidas e os encaixes na mesa. Só vale neste aparelho. */
 const FOCUS_KEY = 'buraco-focus';
 const PREVIEW_KEY = 'buraco-meld-preview';
+const COUNTING_KEY = 'buraco-counting-help';
 const turnIcon = (mirrored: boolean) =>
   `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${mirrored ? ' style="scale: -1 1"' : ''}>` +
   '<path d="M4 9c2-3 5-4.5 8.5-4.5A8 8 0 1 1 5 16M4 4v5h5"/></svg>';
@@ -97,6 +98,8 @@ function createZone() {
 
 export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction> {
   private picked: Card[] = [];
+  private readonly separatedBySeat = new Map<Seat, LaidMeld[]>();
+  private countingRound = 0;
   private byRank = false;
   /** Quem está agindo na animação: as cartas novas da mesa saem da mão dele. */
   private source: Seat | null = null;
@@ -118,6 +121,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private readonly previewCards = h('div', { className: 'faces' });
   private readonly preview = h('aside', { className: 'meld-preview', hidden: true },
     h('b', {}, 'Jogo em formação'), this.previewCards);
+  private readonly countingShelf = h('section', { className: 'counted-melds', ariaLabel: 'Batidas separadas', hidden: true });
   private reviewingRound = false;
   /** Tudo o que se inclina em terceira pessoa. */
   private readonly world = h('div', { className: 'world' });
@@ -136,6 +140,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private meldStyle = currentMeldStyle();
   private focusing = readSaved(FOCUS_KEY) !== 'off';
   private showPreview = readSaved(PREVIEW_KEY) !== 'off';
+  private countingHelp = readSaved(COUNTING_KEY) !== 'off';
   private angle = { yaw: 0, tilt: TILT.start };
   private zoom = 1;
   private pan: Point = { x: 0, y: 0 };
@@ -183,7 +188,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.listenTurns();
     this.menu.button.classList.add('last');
     this.addOptions();
-    this.prompt.prepend(this.preview);
+    this.prompt.append(h('div', { className: 'hand-melds' }, this.preview, this.countingShelf));
     this.board.append(h('div', { role: 'status' }, this.announcement), this.inspector.dialog);
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
@@ -212,6 +217,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       this.drawPreview();
     });
     preview.input.checked = this.showPreview;
+    const counting = checkField('Mostrar pontos das batidas separadas', COUNTING_KEY, (on) => {
+      this.countingHelp = on;
+      writeSaved(COUNTING_KEY, on ? 'on' : 'off');
+      if (!this.busy) this.refresh();
+    });
+    counting.input.checked = this.countingHelp;
     extras.append(
       optionsField('Jogos na mesa', 'meld-style', MELD_STYLES, this.meldStyle, (style) => {
         chooseMeldStyle(style);
@@ -220,6 +231,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       }),
       focus.field,
       preview.field,
+      counting.field,
     );
     dialog.querySelector('h2')!.after(this.info);
     dialog.append(
@@ -283,10 +295,12 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.source = null;
     this.incoming = null;
     this.received = this.view.openingDraw ? [this.view.openingDraw] : [];
+    this.reconcileCountedMelds();
     this.inspector.close();
   }
 
   protected override refresh(): void {
+    this.drawCountingShelf();
     super.refresh();
     this.inspector.refresh();
     this.drawPreview();
@@ -301,6 +315,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.incoming = null;
     // Quem está escolhendo cartas enquanto outro joga não perde a escolha.
     this.picked = this.waitingFor(this.view) === null ? [] : this.picked.filter((card) => this.view.hand.includes(card));
+    this.reconcileCountedMelds();
+    this.drawCountingShelf();
     this.drawPreview();
     const final = this.view;
     const playing = final.turn === final.seat && (final.phase === 'play' || final.phase === 'chooseDraw');
@@ -558,6 +574,76 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return true;
   }
 
+  private get canSeparateMelds(): boolean {
+    return !this.concealed && this.waitingFor(this.view) !== null && this.view.buried[this.team] === true;
+  }
+
+  private get separatedMelds(): readonly LaidMeld[] {
+    return this.canSeparateMelds ? this.separatedBySeat.get(this.view.seat) ?? [] : [];
+  }
+
+  protected override ownHand(): Card[] {
+    const hand = super.ownHand();
+    const groups = this.separatedMelds;
+    if (groups.length === 0) return hand;
+    const separated = new Set(groups.flatMap(({ cards }) => cards));
+    return hand.filter((card) => !separated.has(card));
+  }
+
+  protected override get ownHandSize(): number {
+    return super.ownHandSize - this.separatedMelds.reduce((sum, { cards }) => sum + cards.length, 0);
+  }
+
+  private reconcileCountedMelds(): void {
+    const { round, seat, hand, buried } = this.view;
+    if (this.countingRound !== round || this.waitingFor(this.view) === null) {
+      this.countingRound = round;
+      this.separatedBySeat.clear();
+      return;
+    }
+    for (const [owner, groups] of this.separatedBySeat) {
+      if (!buried[this.teamAt(owner)]) this.separatedBySeat.delete(owner);
+      else if (owner === seat) this.separatedBySeat.set(owner, groups.filter(({ cards }) => cards.every((card) => hand.includes(card))));
+    }
+  }
+
+  private separateMeld(meld: LaidMeld): void {
+    if (this.busy || this.awaiting || !this.canSeparateMelds) return;
+    this.separatedBySeat.set(this.view.seat, [...this.separatedMelds, meld]);
+    this.picked = [];
+    this.refresh();
+  }
+
+  private drawCountingShelf(): void {
+    const groups = this.separatedMelds;
+    this.countingShelf.hidden = groups.length === 0;
+    if (this.countingShelf.hidden) {
+      this.countingShelf.replaceChildren();
+      return;
+    }
+    const seat = this.view.seat;
+    const onTable = this.attempt;
+    this.countingShelf.replaceChildren(
+      ...(this.countingHelp ? [h('span', { className: 'counted-summary' },
+        `${meldPoints(groups)} pontos separados${onTable === null ? '' : ` · ${onTable} na mesa`} · ${this.view.opening[this.team]} para abrir`,
+      )] : []),
+      h('div', { className: 'counted-row' }, ...groups.map((meld) => {
+        const points = this.countingHelp ? meldPoints([meld]) : null;
+        const restore = this.button(points === null ? 'Voltar' : `${points} pts · Voltar`, () => {
+          if (this.busy || this.awaiting || this.view.seat !== seat || !this.canSeparateMelds) return;
+          this.separatedBySeat.set(seat, this.separatedMelds.filter((group) => group !== meld));
+          this.refresh();
+          this.countingShelf.querySelector('button')?.focus();
+        }, 'secondary');
+        restore.ariaLabel = `Devolver ${meldName(meld)} à mão${points === null ? '' : `, ${points} pontos`}`;
+        return h('div', { className: 'counted-group' },
+          h('div', { className: 'faces' }, ...meld.cards.map((card, i) => this.previewFace(card, meld.wilds.includes(i)))),
+          restore,
+        );
+      })),
+    );
+  }
+
   protected override outsideHand(geometry: Geometry, at: Point): boolean {
     return this.railWidth > 0 ? at.x < geometry.width - this.railWidth : super.outsideHand(geometry, at);
   }
@@ -610,10 +696,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const cards = this.myTurn && phase === 'draw' && closedPile && canTakePile ? this.offered : this.picked;
     const meld = layMeld(cards, meldRules(this.view));
     this.previewCards.replaceChildren(...(meld?.cards ?? cards).map((card, index) =>
-      h('figure', { className: meld?.wilds.includes(index) ? 'wild' : '' },
-        h('span', { className: 'face', role: 'img', ariaLabel: cardName(card) }, createFront(card)),
-      ),
+      this.previewFace(card, meld?.wilds.includes(index)),
     ));
+  }
+
+  private previewFace(card: Card, wild = false): HTMLElement {
+    return h('figure', { className: wild ? 'wild' : '' },
+      h('span', { className: 'face', role: 'img', ariaLabel: cardName(card) }, createFront(card)),
+    );
   }
 
   private accepts(meld: number): boolean {
@@ -633,7 +723,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   protected tap(id: string): void {
     if (this.busy || this.awaiting || this.concealed || this.waitingFor(this.view) === null) return;
     if (this.view.phase === 'chooseDraw' && this.myTurn) return;
-    const { hand, closedPile } = this.view;
+    const { closedPile } = this.view;
     if (id === STOCK_TAP) return this.send({ type: 'draw' });
     if (id === PILE_TAP) {
       const discard = this.pileDiscard;
@@ -645,7 +735,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       return;
     }
     const card = id as Card;
-    if (!hand.includes(card)) return;
+    if (!this.ownHand().includes(card)) return;
     this.picked = this.picked.includes(card)
       ? this.picked.filter((other) => other !== card)
       : [...this.picked, card];
@@ -1002,6 +1092,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       return;
     } else if (phase === 'draw') this.showDraw();
     else this.showPlay();
+    if (this.canSeparateMelds && this.picked.length >= 3) {
+      const meld = layMeld(this.picked, meldRules(this.view));
+      if (meld) this.controls.append(this.button('Separar batida', () => this.separateMeld(meld), 'secondary count-meld'));
+    }
     if (this.picked.length === 0) {
       if (canAsk && turn === seat) this.controls.append(this.askButton());
       this.controls.append(this.button('Organizar', () => this.organize(), 'secondary'));
