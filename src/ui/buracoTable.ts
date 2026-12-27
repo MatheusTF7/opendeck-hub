@@ -46,6 +46,7 @@ import {
   type TableLayout,
 } from './buracoLayout';
 import { preloadArt } from './cardArt';
+import { cardWidthAtSize } from './cardSize';
 import { deckKey } from './deck';
 import { h } from './dom';
 import { cardName, cardText, createFront, MOVE_MS, type Placement, type Point } from './scene';
@@ -55,9 +56,6 @@ import { checkField, optionsField } from './tableMenu';
 const STOCK_TAP = 'stock';
 const PILE_TAP = 'pile';
 const SEAT_ROTATIONS = [0, -90, 180, 90] as const;
-const DIRECTION_ARROWS =
-  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<path d="M10 29a22 22 0 0 1 36-14m-1-7 2 8-8 1M54 35a22 22 0 0 1-36 14m1 7-2-8 8-1"/></svg>';
 /** O monte tem dezenas de cartas, mas só estas são desenhadas. */
 const STOCK_SHOWN = 14;
 const stockKey = (index: number) => `stock-${index}`;
@@ -116,11 +114,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private piles: LaidPiles | null = null;
   private readonly tags = h('div', { className: 'tags' });
   private readonly roundCounter = h('span', { className: 'round-counter' });
-  private readonly announcement = h('span', { className: 'banner buraco-announcement', hidden: true });
-  private announcementTimer: ReturnType<typeof setTimeout> | undefined;
-  private narratedTurn: { seat: Seat; round: number } | null = null;
   private readonly rim = h('div', { className: 'rim' });
-  private readonly directionArrows = h('div', { className: 'play-direction', role: 'img', innerHTML: DIRECTION_ARROWS });
   private readonly zones = [createZone(), createZone()] as const;
   private readonly previewCards = h('div', { className: 'faces' });
   private readonly preview = h('aside', { className: 'meld-preview', hidden: true },
@@ -198,7 +192,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.scoreBar.after(this.roundCounter);
     this.scene.element.before(this.cameraFrame);
     this.under.append(...this.zones.map(({ element }) => element), ...this.plates);
-    this.over.append(this.directionArrows, this.meldLayer, this.tags);
+    this.over.append(this.meldLayer, this.tags);
     this.cameraFrame.append(...this.slabs, this.world);
     this.world.append(this.rim, this.under, this.scene.element, this.over);
     this.held.element.classList.add('held');
@@ -207,7 +201,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.menu.button.classList.add('last');
     this.addOptions();
     this.prompt.append(h('div', { className: 'hand-melds' }, this.preview, this.countingShelf));
-    this.board.append(this.meldActions, h('div', { role: 'status' }, this.announcement), this.inspector.dialog);
+    this.board.append(this.meldActions, this.inspector.dialog);
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
   }
@@ -216,7 +210,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.cameraEvents.abort();
     cancelAnimationFrame(this.spin);
     clearTimeout(this.moving);
-    this.clearAnnouncement();
     super.close();
   }
 
@@ -273,6 +266,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return asked === 'waiting' ? partnerOf(turn) : turn;
   }
 
+  protected turnNotice(seat: Seat) {
+    const { round, asked } = this.view;
+    return { key: round, ...(asked === 'waiting' && { text: `${this.name(seat)} vai responder ao parceiro` }) };
+  }
+
   private get myTurn(): boolean {
     // Responder ao parceiro não é ter a vez.
     return this.view.turn === this.view.seat && this.waitingFor(this.view) === this.view.seat;
@@ -323,7 +321,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     super.refresh();
     this.inspector.refresh();
     this.drawPreview();
-    this.narrateTurn();
   }
 
   // ---- Animações ----
@@ -331,7 +328,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   protected async play(events: BuracoEvent[]): Promise<void> {
     this.selectedTableMeld = null;
     this.meldActions.hidden = true;
-    this.clearAnnouncement();
     this.source = null;
     this.incoming = null;
     // Quem está escolhendo cartas enquanto outro joga não perde a escolha.
@@ -488,34 +484,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.status.textContent = '';
     this.showAnnouncement(text, 1_800);
     await this.pause(1_800);
-  }
-
-  private clearAnnouncement(): void {
-    clearTimeout(this.announcementTimer);
-    this.announcement.hidden = true;
-    this.announcement.textContent = '';
-  }
-
-  private showAnnouncement(text: string, ms: number): void {
-    if (this.closed) return;
-    clearTimeout(this.announcementTimer);
-    this.announcement.textContent = text;
-    this.announcement.hidden = false;
-    this.announcementTimer = setTimeout(() => this.clearAnnouncement(), ms);
-  }
-
-  private narrateTurn(): void {
-    const seat = this.waitingFor(this.view);
-    const { round, asked } = this.view;
-    if (seat === null) {
-      this.narratedTurn = null;
-      this.clearAnnouncement();
-      return;
-    }
-    if (this.narratedTurn?.seat === seat && this.narratedTurn.round === round) return;
-    this.narratedTurn = { seat, round };
-    const name = this.name(seat);
-    this.showAnnouncement(asked === 'waiting' ? `${name} vai responder ao parceiro` : `Vez de ${name}`, 1_400);
   }
 
   /** No começo da rodada, cada dupla emburricada é avisada para todos. */
@@ -1386,10 +1354,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     style.setProperty('--outside-rail', `${railWidth}px`);
     const handWidth = railWidth || width;
     const cardHeightRatio = railWidth ? 0.14 : lying && low ? 0.13 : 0.115;
-    const preferredWidth = Math.round(Math.min(handWidth * (railWidth ? 0.21 : 0.19), height * cardHeightRatio, 96));
+    const preferredWidth = Math.min(handWidth * (railWidth ? 0.21 : 0.19), height * cardHeightRatio, 96);
     // Uma compra grande do lixo ainda precisa deixar espaço para os jogos e as pilhas.
     const handRoom = railWidth ? Math.min(height * 0.52, Math.max(height - this.prompt.offsetHeight - 102, 42)) : height * 0.4;
-    const cardWidth = arenaGeometry?.cardWidth ?? this.fitHandWidth(handWidth, preferredWidth, handRoom);
+    const cardWidth = arenaGeometry?.cardWidth ?? this.fitHandWidth(handWidth, cardWidthAtSize(preferredWidth), handRoom);
     const cardHeight = cardWidth * 1.4;
     this.scene.setCardWidth(cardWidth);
     this.held.setCardWidth(cardWidth);
@@ -1431,18 +1399,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.turnButtons.style.top = `${railWidth ? 4 : lying ? 58 : 68}px`;
     this.rim.hidden = table.rim === null;
     if (table.rim) this.position(this.rim, table.rim);
-    const surface = this.playingSurface(arenaGeometry?.arena);
-    const arrowSize = Math.min(88, surface.width * 0.22, surface.height * 0.36);
-    const clockwise = view.direction === 'cw';
-    this.directionArrows.classList.toggle('counterclockwise', !clockwise);
-    this.directionArrows.ariaLabel = clockwise ? 'Sentido horário' : 'Sentido anti-horário';
-    this.directionArrows.title = this.directionArrows.ariaLabel;
-    this.position(this.directionArrows, {
-      x: surface.x + (surface.width - arrowSize) / 2,
-      y: surface.y + surface.height * 0.65 - arrowSize / 2,
-      width: arrowSize,
-      height: arrowSize,
-    });
     if (outside) {
       for (const { style } of this.slabs) {
         Object.assign(style, { left: `${plan.x}px`, top: `${plan.y}px`, width: `${plan.width}px`, height: `${plan.height}px` });

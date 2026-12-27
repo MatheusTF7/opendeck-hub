@@ -42,6 +42,11 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     return phase === 'cut' || phase === 'play' ? turn : null;
   }
 
+  protected turnNotice() {
+    const { phase, handNumber, tricksWon: [ours, theirs] } = this.view;
+    return phase === 'play' ? { key: `${handNumber}-${ours + theirs}` } : null;
+  }
+
   protected async intro(): Promise<void> {
     if (this.view.phase === 'cut') await this.shuffle();
   }

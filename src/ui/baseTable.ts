@@ -1,10 +1,11 @@
 import type { Card } from '../core/cards';
 import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
-import type { Seat } from '../core/table';
+import type { Direction, Seat } from '../core/table';
 import { readSaved, writeSaved } from '../net/storage';
 import { isArenaWide } from './arenaLayout';
 import type { Rect } from './buracoLayout';
 import { hasReducedHand } from './cardArt';
+import { cardWidthAtSize, currentCardIndexSize, currentCardSize } from './cardSize';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, fanOf } from './handLayout';
@@ -15,6 +16,9 @@ import { checkField, leaveFullscreen, tableMenu } from './tableMenu';
 
 export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
 const REVEAL_HAND = 'reveal-hand';
+const DIRECTION_ARROWS =
+  '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M10 29a22 22 0 0 1 36-14m-1-7 2 8-8 1M54 35a22 22 0 0 1-36 14m1 7-2-8 8-1"/></svg>';
 
 export type TableView = 'classic' | 'outside' | 'fixed' | 'arena';
 const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3D', fixed: '2.5D', arena: 'Arena' };
@@ -42,6 +46,13 @@ const DROP_MARGIN = 0.3;
 export interface CardView extends SeatView {
   hand: Card[];
   handCounts: number[];
+  direction: Direction;
+}
+
+interface TurnNotice {
+  key: number | string;
+  /** Avisos de ações fora da ordem normal, como responder ao parceiro. */
+  text?: string;
 }
 
 /** Medidas da mesa no tamanho atual da tela. */
@@ -83,6 +94,9 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly scoreBar = h('div', { className: 'score' });
   protected readonly info = h('div', { className: 'info' });
   protected readonly status = h('p', { role: 'status' });
+  private readonly announcement = h('div', { className: 'banner table-announcement', hidden: true });
+  private announcementTimer: ReturnType<typeof setTimeout> | undefined;
+  private announcedTurn: { seat: Seat; key: TurnNotice['key'] } | null = null;
   protected readonly controls = h('div', { className: 'controls' });
   protected readonly dialog = h('dialog', { className: 'result' });
   private readonly error = notice('action-notice');
@@ -165,6 +179,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
         this.applyDeckStyle();
         for (const scene of this.scenes) scene.refreshArt();
       },
+      () => void this.layout(0),
+      () => this.applyCardIndexSize(),
       () => this.port.deal,
     ));
     this.board = h(
@@ -179,10 +195,12 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       this.dropMark,
       ...this.plates,
       this.prompt,
+      h('div', { role: 'status' }, this.announcement),
       this.dialog,
       menu.dialog,
     );
     this.applyDeckStyle();
+    this.applyCardIndexSize();
     this.otherHands.input.checked = this.showOtherHands;
     menu.extras.append(this.otherHands.field);
     // Esc não pode fechar o resultado: sem ele não há como seguir.
@@ -194,6 +212,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   private applyDeckStyle(): void {
     this.board.toggleAttribute('data-reduced-hand', hasReducedHand());
+  }
+
+  private applyCardIndexSize(): void {
+    this.board.style.setProperty('--card-index-scale', String(currentCardIndexSize() / 100));
   }
 
   protected createScene(): CardScene {
@@ -224,6 +246,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   /** Quem precisa agir; null entre uma mão e outra. */
   protected abstract waitingFor(view: View): Seat | null;
+  protected abstract turnNotice(seat: Seat): TurnNotice | null;
   /** Animação de abertura, se a mesa abrir em um momento que tenha uma. */
   protected abstract intro(): Promise<void>;
   /** A visão mudou sem animação: descarta o que só valia para a anterior. */
@@ -248,6 +271,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   close(): void {
     this.closed = true;
+    this.clearAnnouncement();
     this.port.close?.();
     this.unsubscribe();
     this.error.dismiss();
@@ -332,6 +356,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       if (skip) this.queue = [];
       if (skip || update.events.length === 0) this.jumpTo(update.view);
       else {
+        this.clearAnnouncement();
         this.view = update.view;
         this.awaiting = false;
         this.dragging = null;
@@ -348,6 +373,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     // Ao passar o aparelho, a mesa gira para quem tem a vez.
     if (this.port.seat === null && next !== null && next !== this.view.seat) this.join(next);
     this.refresh();
+    this.announceWaiting(next);
     this.port.ready?.(next);
   }
 
@@ -357,6 +383,42 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.deck = null;
     this.drawPrompt();
     void this.layout();
+  }
+
+  private announceWaiting(seat: Seat | null): void {
+    const notice = seat === null ? null : this.turnNotice(seat);
+    if (seat === null || notice === null) {
+      this.announcedTurn = null;
+      this.clearAnnouncement();
+      return;
+    }
+    if (this.announcedTurn?.seat === seat && this.announcedTurn.key === notice.key) return;
+    this.announcedTurn = { seat, key: notice.key };
+    if (notice.text) this.showAnnouncement(notice.text, 1_400);
+    else this.showAnnouncement(this.port.seat === seat ? 'Sua vez' : `Vez de ${this.name(seat)}`, 1_400, this.view.direction);
+  }
+
+  protected showAnnouncement(text: string, ms: number, direction?: Direction): void {
+    if (this.closed) return;
+    clearTimeout(this.announcementTimer);
+    this.announcement.replaceChildren();
+    if (direction) {
+      const clockwise = direction === 'cw';
+      this.announcement.append(h('span', {
+        className: clockwise ? 'turn-direction' : 'turn-direction counterclockwise',
+        role: 'img', ariaLabel: clockwise ? 'Sentido horário' : 'Sentido anti-horário',
+        innerHTML: DIRECTION_ARROWS,
+      }));
+    }
+    this.announcement.append(h('span', {}, text));
+    this.announcement.hidden = false;
+    this.announcementTimer = setTimeout(() => this.clearAnnouncement(), ms);
+  }
+
+  private clearAnnouncement(): void {
+    clearTimeout(this.announcementTimer);
+    this.announcement.hidden = true;
+    this.announcement.replaceChildren();
   }
 
   protected drawTable(): void {
@@ -730,7 +792,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected measure(): Geometry {
     if (this.arena) return this.measureArena();
     const { clientWidth: width, clientHeight: height } = this.board;
-    const cardWidth = Math.round(Math.min(width * 0.19, height * 0.115, 96));
+    const cardWidth = cardWidthAtSize(Math.min(width * 0.19, height * 0.115, 96));
     const cardHeight = cardWidth * 1.4;
     this.scene.setCardWidth(cardWidth);
     const handHeight = this.handHeight(width, cardWidth);
@@ -771,13 +833,14 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     const wide = isArenaWide(width, height);
     const belowPlayers = this.arenaPlayers.offsetTop + this.arenaPlayers.offsetHeight;
     const playerWidth = (this.arenaPlayers.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
-    const backWidth = this.showOtherHands ? Math.min(24, height * 0.045, playerWidth / 3) : 0;
+    const size = currentCardSize();
+    const backWidth = this.showOtherHands ? Math.min(cardWidthAtSize(Math.min(24, height * 0.045), size), playerWidth / 3) : 0;
     const backHeight = backWidth * 1.4;
     const top = belowPlayers + 8 + (backWidth > 0 ? backHeight + 6 : 0);
     const promptHeight = Math.max(this.prompt.offsetHeight + 6, height <= 480 ? 48 : 84);
     const minSurface = wide ? 92 : 128;
     const maxHand = Math.max(height - top - promptHeight - minSurface, height * 0.14);
-    const preferredWidth = Math.round(Math.min(width * 0.19, height * (wide ? 0.12 : 0.115), 100));
+    const preferredWidth = cardWidthAtSize(Math.min(width * 0.19, height * (wide ? 0.12 : 0.115), 100), size);
     const cardWidth = this.fitHandWidth(width, preferredWidth, maxHand - 10);
     const cardHeight = cardWidth * 1.4;
     const handHeight = this.handHeight(width, cardWidth) + 10;

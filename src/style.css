@@ -358,10 +358,26 @@ h1:focus { outline: none; }
 .art-options .sample { max-width: 100%; }
 .art-options[name='deck'] .sample { width: min(100%, var(--deck-sample-width, 36px)); aspect-ratio: 5 / 7; overflow: hidden; border-radius: 6px; }
 .art-options[name='deck'] .sample > :is(img, .mini-sample) { display: grid; width: 100%; height: 100%; object-fit: contain; }
-.mini-sample { display: grid; place-items: center; width: 36px; max-width: 100%; aspect-ratio: 5 / 7; border-radius: 6px; background: var(--card); color: var(--black); font-size: 1.15em; font-weight: 750; }
+.mini-sample { display: grid; place-items: center; width: 36px; max-width: 100%; aspect-ratio: 5 / 7; border-radius: 6px; background: var(--card); color: var(--black); font-size: 1.06em; font-weight: 750; }
 .mini-sample.red { color: var(--red); }
 .menu .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; }
 .menu .row input { flex: none; width: 24px; height: 24px; accent-color: var(--accent); }
+.card-size { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; font-weight: 650; }
+.card-size-value { color: var(--muted); font-variant-numeric: tabular-nums; }
+.card-size input { grid-column: 1 / -1; width: 100%; min-height: 36px; margin: 0; accent-color: var(--accent); }
+.card-size-settings { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.card-size-controls { display: grid; gap: 8px; }
+.card-size-preview {
+  display: grid;
+  place-items: center;
+  width: calc(var(--preview-max-width) + 12px);
+  min-height: calc(var(--preview-max-width) * 1.4 + 12px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--table-deep);
+}
+.card-size-preview .card { position: relative; touch-action: auto; }
+.menu .card-size-settings { margin-bottom: 16px; }
 
 /* Mesa */
 .board { position: relative; isolation: isolate; height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -440,14 +456,9 @@ h1:focus { outline: none; }
 .back img { inset: 0; width: 100%; height: 100%; }
 .front.red { color: var(--red); }
 .front.black { color: var(--black); }
-.index { position: absolute; top: 5%; left: 2%; width: 27%; display: grid; justify-items: center; line-height: 1; }
-.index b { font-size: calc(var(--card-w) * 0.33); letter-spacing: -0.06em; }
-.buraco .front[data-rank='2'] .index b {
-  border-radius: 0.16em;
-  background: #f7e7bb;
-  box-shadow: 0 0 0 0.08em #f7e7bb;
-}
-.index i { font-size: calc(var(--card-w) * 0.3); font-style: normal; }
+.index { position: absolute; top: 5%; left: 2%; width: 27%; display: grid; justify-items: center; font-size: calc(var(--card-w) * 0.92 * var(--card-index-scale, 1)); line-height: 1; }
+.index b { font-size: 0.33em; letter-spacing: -0.06em; }
+.index i { font-size: 0.3em; font-style: normal; }
 /* Janela sobre o miolo da arte (14% a 86% da largura, 9% a 91% da altura), sem os índices pequenos originais. */
 .art { position: absolute; left: 28%; top: 10%; width: 70%; height: 79.7%; overflow: hidden; }
 .art img { width: 138.9%; left: -19.4%; top: -11%; }
@@ -560,14 +571,13 @@ h1:focus { outline: none; }
 .buraco .plate.fino.active { border-color: #1f1603; }
 .buraco .plate.active small { color: inherit; }
 .buraco.own-turn .prompt > p { color: var(--accent); font-weight: 750; }
-.play-direction { position: absolute; top: 0; left: 0; color: var(--ink); opacity: 0.45; pointer-events: none; }
-.play-direction svg { display: block; width: 100%; height: 100%; }
-.play-direction.counterclockwise svg { transform: scaleX(-1); }
 .card[data-mark='fino'] .side { outline: 2px dashed var(--accent); outline-offset: 2px; }
-.card[data-mark='wild'] .front, .wild .front { background: #fbefd7; }
+.card[data-mark='wild'] .front, .wild .front, .buraco .front[data-rank='2'] { background: #fbefd7; }
+.buraco .front[data-rank='2'] { isolation: isolate; }
+/* O fundo branco da arte acompanha a cor da frente. */
+.buraco .front[data-rank='2'] .art { mix-blend-mode: multiply; }
 /* Em coluna, só o alto da carta fica à vista: valor e naipe na mesma linha. */
 .card.index-top .index { top: 2%; left: 6%; width: auto; display: flex; align-items: center; gap: 4%; }
-.card.index-top .index b { font-size: calc(var(--card-w) * 0.33); }
 .card.index-top .art { top: 29%; left: 15%; }
 
 /* Reduzida: só o valor e o naipe, ocupando a carta inteira. As medidas estão em MINI (buracoLayout.ts). */
@@ -575,16 +585,16 @@ h1:focus { outline: none; }
 .card[data-mini] .art, .buraco[data-reduced-hand] .front .art { display: none; }
 .card[data-mini] .side, .buraco[data-reduced-hand] .face .side { border-radius: calc(var(--card-w) * 0.12); }
 .card[data-mini] .index, .buraco[data-reduced-hand] .face .index { inset: 0; width: auto; place-content: center; place-items: center; line-height: 0.84; }
-.card[data-mini] .index b, .buraco[data-reduced-hand] .face .index b { font-size: calc(var(--card-w) * 0.76); letter-spacing: -0.08em; }
-.card[data-mini] .index i, .buraco[data-reduced-hand] .face .index i { font-size: calc(var(--card-w) * 0.72); }
+.card[data-mini] .index b, .buraco[data-reduced-hand] .face .index b { font-size: 0.76em; letter-spacing: -0.08em; }
+.card[data-mini] .index i, .buraco[data-reduced-hand] .face .index i { font-size: 0.72em; }
 .card[data-mini='strip'] .index { grid-auto-flow: column; column-gap: calc(var(--card-w) * 0.04); line-height: 1; }
-.card[data-mini='strip'] .index b, .card[data-mini='strip'] .index i { font-size: calc(var(--card-w) * 0.5); }
+.card[data-mini='strip'] .index b, .card[data-mini='strip'] .index i { font-size: 0.5em; }
 /* Na mão, o valor e o naipe ficam no canto que as cartas vizinhas deixam à vista. */
 [data-reduced-hand] .index-corner .art { display: none; }
 [data-reduced-hand] .index-corner .side { border-radius: calc(var(--card-w) * 0.12); }
 [data-reduced-hand] .index-corner .index { top: 4%; width: 34%; line-height: 0.94; }
-[data-reduced-hand] .index-corner .index b { font-size: calc(var(--card-w) * 0.39); letter-spacing: -0.1em; }
-[data-reduced-hand] .index-corner .index i { font-size: calc(var(--card-w) * 0.39); }
+[data-reduced-hand] .index-corner .index b { font-size: 0.39em; letter-spacing: -0.1em; }
+[data-reduced-hand] .index-corner .index i { font-size: 0.39em; }
 
 /* Um botão sobre cada jogo da mesa. */
 .meld-layer { position: absolute; inset: 0; z-index: 150; pointer-events: none; }
@@ -831,7 +841,15 @@ h1:focus { outline: none; }
 .counted-actions { display: flex; gap: 4px; }
 .counted-actions button { min-height: 36px; padding: 2px 6px; font-size: 0.75rem; }
 .buraco .controls:has(.count-meld) { flex-wrap: wrap; }
-.buraco-announcement { position: absolute; z-index: 221; top: 50%; translate: -50% -50%; max-width: calc(100% - 24px); padding: 12px 20px; text-align: center; overflow-wrap: anywhere; font-size: clamp(1.125rem, 3vw, 1.5rem); font-weight: 750; box-shadow: 0 6px 24px rgb(0 0 0 / 0.45); pointer-events: none; }
+.table-announcement { position: absolute; z-index: 221; top: 50%; translate: -50% -50%; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 12px 20px; text-align: center; overflow-wrap: anywhere; font-size: clamp(1.125rem, 3vw, 1.5rem); font-weight: 750; box-shadow: 0 6px 24px rgb(0 0 0 / 0.45); pointer-events: none; }
+.turn-direction { --turn-rotation: 1turn; flex: none; width: 1.5em; }
+.turn-direction svg { display: block; width: 100%; }
+.turn-direction.counterclockwise { --turn-rotation: -1turn; }
+.turn-direction.counterclockwise svg { scale: -1 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .turn-direction { animation: turn-direction 300ms ease-out; }
+  @keyframes turn-direction { to { rotate: var(--turn-rotation); } }
+}
 .inspect nav { display: grid; gap: 12px; margin-top: 14px; }
 .inspect nav section { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .inspect h3 { flex-basis: 100%; margin: 0; font-size: 0.875rem; font-weight: 650; color: var(--team, var(--muted)); }

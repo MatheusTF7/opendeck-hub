@@ -3,11 +3,80 @@ import {
   artUrl, backs, backUrl, chooseBack, chooseDeck, chooseReducedHand,
   currentBack, currentDeck, decks, hasReducedHand, miniBacks, type ArtOption,
 } from './cardArt';
+import {
+  CARD_INDEX_SIZE, CARD_SIZE, cardWidthAtSize,
+  chooseCardIndexSize, chooseCardSize, currentCardIndexSize, currentCardSize,
+} from './cardSize';
 import { h } from './dom';
-import { cardText } from './scene';
+import { cardText, createFront } from './scene';
 
 let pickers = 0;
 const MINI = { id: 'mini', label: 'Mini' };
+
+export function cardSizeFields(onCardSize?: () => void, onIndexSize?: () => void) {
+  const sample: Card = 'QH';
+  const referenceWidth = 76;
+  const card = h('span', { className: 'card index-corner' });
+  const preview = h('div', { className: 'card-size-preview', ariaHidden: 'true' }, card);
+  preview.style.setProperty('--preview-max-width', `${cardWidthAtSize(referenceWidth, CARD_SIZE.max)}px`);
+
+  function refreshArt(): void {
+    preview.toggleAttribute('data-reduced-hand', hasReducedHand());
+    card.replaceChildren(createFront(sample));
+  }
+  function resizeCard(): void {
+    card.style.setProperty('--card-w', `${cardWidthAtSize(referenceWidth)}px`);
+  }
+  function resizeIndex(): void {
+    card.style.setProperty('--card-index-scale', String(currentCardIndexSize() / 100));
+  }
+
+  const cardSize = sizeField({
+    ...CARD_SIZE, name: 'card-size', label: 'Tamanho das cartas',
+    size: currentCardSize(), choose: chooseCardSize,
+  }, () => {
+    resizeCard();
+    onCardSize?.();
+  });
+  const indexSize = sizeField({
+    ...CARD_INDEX_SIZE, name: 'card-index-size', label: 'Tamanho do valor e do naipe',
+    size: currentCardIndexSize(), choose: chooseCardIndexSize,
+  }, () => {
+    resizeIndex();
+    onIndexSize?.();
+  });
+  refreshArt();
+  resizeCard();
+  resizeIndex();
+  const element = h('div', { className: 'card-size-settings' },
+    h('div', { className: 'card-size-controls' }, cardSize, indexSize), preview);
+  return { element, refreshArt };
+}
+
+function sizeField(
+  { name, label, min, max, step, size, choose }: {
+    name: string; label: string; min: number; max: number; step: number; size: number; choose(size: number): void;
+  },
+  onChange?: () => void,
+): HTMLElement {
+  const value = h('span', { className: 'card-size-value', ariaHidden: 'true' });
+  const input = h('input', {
+    type: 'range', name,
+    min: String(min), max: String(max), step: String(step),
+    value: String(size),
+    oninput() {
+      choose(input.valueAsNumber);
+      showValue();
+      onChange?.();
+    },
+  });
+  const showValue = () => {
+    value.textContent = `${input.value}%`;
+    input.ariaValueText = `${input.value} por cento`;
+  };
+  showValue();
+  return h('label', { className: 'card-size' }, label, value, input);
+}
 
 /** Aparência do baralho, só para este aparelho. `sample` são as cartas da amostra. */
 export function deckFields(sample: readonly Card[], onChange?: () => void): HTMLElement[] {

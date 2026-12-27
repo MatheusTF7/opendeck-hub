@@ -47,6 +47,12 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     return phase === 'roundOver' || phase === 'gameOver' ? null : turn;
   }
 
+  protected turnNotice(seat: Seat) {
+    const { phase, round } = this.view;
+    if (phase === 'claim') return { key: `claim-${round}`, text: `${this.name(seat)} pode bater com o descarte` };
+    return { key: round };
+  }
+
   private get myTurn(): boolean {
     return !this.isRoundOver && this.view.turn === this.view.seat;
   }

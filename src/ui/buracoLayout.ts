@@ -433,7 +433,7 @@ export function outsideLayout(plan: Rect, cardWidth: number, seats: number, turn
  */
 export type Mini = 'stack' | 'strip';
 
-/** Altura e tamanho da letra, em larguras de carta (ver style.css). */
+/** Proporções de altura e de texto. O estilo aplica a mesma redução de texto nas duas formas. */
 const MINI: Record<Mini, { ratio: number; text: number }> = {
   stack: { ratio: 1.4, text: 0.76 },
   strip: { ratio: 0.62, text: 0.5 },

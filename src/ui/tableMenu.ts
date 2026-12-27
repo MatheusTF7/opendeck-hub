@@ -1,4 +1,4 @@
-import { deckFields } from './deckPicker';
+import { cardSizeFields, deckFields } from './deckPicker';
 import { h } from './dom';
 import { chooseHandStyle, currentHandStyle, HAND_STYLES } from './handLayout';
 import type { DealControl } from './table';
@@ -42,7 +42,13 @@ export const skipDealField = (onChange: (on: boolean) => void) =>
  * Pular a animação vale para todos e só aparece para o anfitrião.
  * `extras` é o lugar das opções que só um jogo tem.
  */
-export function tableMenu(onHandStyle: () => void, onDeckChange: () => void, deal: () => DealControl) {
+export function tableMenu(
+  onHandStyle: () => void,
+  onDeckChange: () => void,
+  onCardSize: () => void,
+  onCardIndexSize: () => void,
+  deal: () => DealControl,
+) {
   const skip = skipDealField((on) => deal().setAlways(on));
   const fullscreen = h('button', {
     className: 'secondary',
@@ -60,15 +66,21 @@ export function tableMenu(onHandStyle: () => void, onDeckChange: () => void, dea
     },
   });
   const extras = h('div');
+  const sizes = cardSizeFields(onCardSize, onCardIndexSize);
+  const decks = deckFields(['QH'], () => {
+    sizes.refreshArt();
+    onDeckChange();
+  });
   const dialog: HTMLDialogElement = h(
     'dialog',
     { className: 'result menu', ariaLabel: 'Opções da mesa' },
     h('h2', {}, 'Opções da mesa'),
+    sizes.element,
     optionsField('Suas cartas', 'hand-style', HAND_STYLES, currentHandStyle(), (id) => {
       chooseHandStyle(id);
       onHandStyle();
     }),
-    h('details', { className: 'deck-settings' }, h('summary', {}, 'Baralho'), ...deckFields(['QH'], onDeckChange)),
+    h('details', { className: 'deck-settings' }, h('summary', {}, 'Baralho'), ...decks),
     extras,
     skip.field,
     fullscreen,
