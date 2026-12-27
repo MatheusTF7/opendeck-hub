@@ -1,6 +1,6 @@
 # OpenDeck Hub
 
-Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (2 jogadores, ou 4 em duplas), **batidinha** (pife ou cacheta, de 2 a 4 jogadores) e **buraco** (2 jogadores, ou 4 em duplas).
+Hub de jogos de baralho para 2 a 4 pessoas, direto no navegador. Jogos: **tressete** (2 jogadores, ou 4 em duplas), **batidinha** (pife ou cacheta, de 2 a 4 jogadores) e **buraco** (2 ou 3 jogadores, ou 4 em duplas).
 
 ```
 npm install
@@ -18,7 +18,7 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 
 - `src/core`: modos de dar as cartas (`deal.ts`), sorteios de lugares e de quem começa (`draw.ts`), cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
-- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` distribui os jogos baixados na tela, e `handLayout.ts` a mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) `lobby.ts` (a sala, com os lugares em volta da mesa) e `network.ts` (a conexão, entre a sala e a mesa).
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` divide a mesa do buraco entre os jogadores e arruma os jogos baixados, `buracoInspector.ts` abre um jogo ou o lixo para ver de perto, e `handLayout.ts` cuida da mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) `lobby.ts` (a sala, com os lugares em volta da mesa) e `network.ts` (a conexão, entre a sala e a mesa).
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`, ou `qrLink.ts` quando a apresentação é por QR code, no formato de `qrSignal.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `server`: liga a sala a um WebSocket no PC, para desenvolvimento ou para jogar sem o app.
@@ -72,7 +72,7 @@ Dispensa o serviço de apresentação. O anfitrião toca em **Sem internet** (ou
 
 - Todos precisam estar na mesma rede. A internet só é usada para abrir o site.
 - Os dois precisam de câmera, e o site, de HTTPS (ou `localhost`).
-- Quedas curtas voltam sozinhas. Se alguém recarregar a página ou a ligação se perder, repita a leitura (na mesa, pelo botão de sair, em **Ligar de novo quem caiu**); o lugar é o mesmo. Se o anfitrião recarregar, todos se ligam de novo.
+- Quedas curtas voltam sozinhas. Se alguém recarregar a página ou a ligação se perder, repita a leitura (na mesa, pelo botão de sair, que no buraco fica no menu ☰, em **Ligar de novo quem caiu**); o lugar é o mesmo. Se o anfitrião recarregar, todos se ligam de novo.
 
 Para testar no PC: `npm run web` e abra `http://localhost:5190`. Com várias abas, dê um perfil a cada uma: `http://localhost:5190/?perfil=2#sala=CÓDIGO`. Para chamar celulares, abra a sala pelo IP do PC (`http://<ip>:5190`), senão o QR code aponta para `localhost`.
 
@@ -139,7 +139,7 @@ Ordem, sentido, alvo e distribuição ficam em `defaultConfig` (`src/games/tress
 
 O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcado com ⚙ muda em "Regras da mesa", na página do jogo. Valores e bônus ficam em `defaultConfig` e `cardPoints` (`src/games/buraco/rules.ts`).
 
-- 2 jogadores, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
+- 2 ou 3 jogadores, cada um por si, ou 4 em duplas. Dois baralhos e 15 ou 11 cartas para cada um ⚙. Sem corte; começa quem joga depois do carteador, no sentido anti-horário.
 - Na vez: comprar uma do monte ou pegar o lixo inteiro, baixar o que quiser e descartar uma.
 - Lixo ⚙: aberto, todas as cartas ficam à vista e se pega sem condição; se havia uma só, ela não pode ser descartada na mesma vez. Fechado, só se pega usando a carta de cima na hora.
 - Jogos: sequências de 3 ou mais do mesmo naipe, com o ás em qualquer ponta ou nas duas, e trincas ⚙, que podem repetir naipe. Os parceiros completam os jogos um do outro.
@@ -150,10 +150,18 @@ O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcad
 - **Emburricado** ⚙: a dupla que começa a rodada com metade dos pontos da partida só pode baixar se um dos dois sair, com 100 pontos em jogos na mesma vez. Se perceber que não vai chegar lá, pode levantar as cartas e tentar de outro jeito, sem custo. Se encerrar a vez sem os pontos, as cartas baixadas voltam para a mão e a saída da dupla sobe para 120, 150, 180... até o fim da rodada. Fora dessa saída, carta baixada não volta para a mão. Quem cai abaixo da metade deixa de estar emburricado na rodada seguinte.
 - **Posso bater?**: em duplas, uma vez por turno, quem tem a vez pode perguntar ao parceiro, e o jogo espera a resposta. Com "sim", segue normalmente e bate se quiser e puder. Com "não", não pode bater nessa vez. Perguntar depois de baixar qualquer carta na vez vale como um "não", sem o parceiro responder: ele não pode decidir já sabendo a jogada. Perguntar não é obrigatório, mas é preciso fazê-lo antes de ficar com uma carta só: aí só resta bater.
 - **De fino**: o jogo avisa quando alguém termina a vez com uma carta. De fino, não se pode bater na mesma vez em que se pega um lixo de uma carta só.
-- Mortos ⚙: nenhum, ou dois de 11. Quem fica sem cartas pela primeira vez na dupla pega um: na hora, se baixou todas; na vez seguinte, se descartou a última.
+- Mortos ⚙: nenhum, ou dois de 11. Quem fica sem cartas pela primeira vez na dupla pega um: na hora, se baixou todas; na vez seguinte, se descartou a última. Com três jogadores, só os dois primeiros pegam.
 - Pontos: ás 15; 2 e de 8 a rei 10; de 3 a 7, 5; coringa 20. As cartas da mão descontam.
 - Se o monte acabar, um morto entra no lugar. Sem morto, a rodada termina sem batida e sem quedas.
 - Vence quem passar do alvo (1200, 2000 ou 3000 ⚙) com mais pontos no fim de uma rodada; empate leva a outra.
+
+### A mesa do buraco
+
+Cada dupla, ou cada jogador em mesas de 2 e 3, tem uma cor, igual em todos os aparelhos. Deitado e no computador, os adversários ficam dos lados, e os seus jogos, no centro (com 2, um de cada lado). Em pé, eles ficam em cima, e você, embaixo.
+
+- **Ver de perto**: tocar em um jogo abre as cartas dele, os pontos, quanto falta para a canastra e o que ainda entra, a qualquer momento. Na própria vez, com uma carta escolhida que entra ali, o toque junta a carta. **Lixo** abre o lixo inteiro.
+- **Mesa de fora**: o botão no canto mostra a mesa toda inclinada, com todos em volta. Serve só para olhar: para jogar, volte ao seu lugar.
+- No menu ☰, só para o próprio aparelho: jogos em **colunas ou linhas**, e **Destacar onde a carta escolhida entra**, que apaga os jogos em que ela não serve.
 
 ## Etapas
 

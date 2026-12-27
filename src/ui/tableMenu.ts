@@ -2,15 +2,44 @@ import { h } from './dom';
 import type { DealControl } from './table';
 import { chooseHandStyle, currentHandStyle, HAND_STYLES } from './handLayout';
 
-/** A escolha do anfitrião de nunca mostrar a animação de embaralhar e dar as cartas. */
-export function skipDealField(onChange: (on: boolean) => void) {
-  const input = h('input', { type: 'checkbox', name: 'skip-deal', onchange: () => onChange(input.checked) });
-  return { input, field: h('label', { className: 'row' }, 'Sempre pular a animação de dar as cartas', input) };
+/** Uma escolha entre várias, com a explicação de cada uma. */
+export function optionsField<Id extends string>(
+  legend: string,
+  name: string,
+  options: readonly { id: Id; label: string; about: string }[],
+  current: Id,
+  onPick: (id: Id) => void,
+): HTMLElement {
+  return h(
+    'fieldset',
+    { className: 'options' },
+    h('legend', {}, legend),
+    ...options.map(({ id, label, about }) =>
+      h(
+        'label',
+        { className: 'option' },
+        h('input', { type: 'radio', name, checked: id === current, onchange: () => onPick(id) }),
+        h('b', {}, label),
+        h('small', {}, about),
+      ),
+    ),
+  );
 }
+
+/** Uma opção de ligar e desligar. */
+export function checkField(label: string, name: string, onChange: (on: boolean) => void) {
+  const input = h('input', { type: 'checkbox', name, onchange: () => onChange(input.checked) });
+  return { input, field: h('label', { className: 'row' }, label, input) };
+}
+
+/** A escolha do anfitrião de nunca mostrar a animação de embaralhar e dar as cartas. */
+export const skipDealField = (onChange: (on: boolean) => void) =>
+  checkField('Sempre pular a animação de dar as cartas', 'skip-deal', onChange);
 
 /**
  * Opções da mesa. A forma da mão e a tela cheia só valem neste aparelho; `onHandStyle` avisa
  * que a mão mudou. Pular a animação vale para todos e só aparece para o anfitrião.
+ * `extras` é o lugar das opções que só um jogo tem.
  */
 export function tableMenu(onHandStyle: () => void, deal: () => DealControl) {
   const skip = skipDealField((on) => deal().setAlways(on));
@@ -29,33 +58,16 @@ export function tableMenu(onHandStyle: () => void, deal: () => DealControl) {
       change.catch(() => {});
     },
   });
-  const current = currentHandStyle();
+  const extras = h('div');
   const dialog: HTMLDialogElement = h(
     'dialog',
     { className: 'result menu', ariaLabel: 'Opções da mesa' },
     h('h2', {}, 'Opções da mesa'),
-    h(
-      'fieldset',
-      { className: 'options' },
-      h('legend', {}, 'Suas cartas'),
-      ...HAND_STYLES.map(({ id, label, about }) =>
-        h(
-          'label',
-          { className: 'option' },
-          h('input', {
-            type: 'radio',
-            name: 'hand-style',
-            checked: id === current,
-            onchange() {
-              chooseHandStyle(id);
-              onHandStyle();
-            },
-          }),
-          h('b', {}, label),
-          h('small', {}, about),
-        ),
-      ),
-    ),
+    optionsField('Suas cartas', 'hand-style', HAND_STYLES, currentHandStyle(), (id) => {
+      chooseHandStyle(id);
+      onHandStyle();
+    }),
+    extras,
     skip.field,
     fullscreen,
     h('button', { className: 'primary', type: 'button', onclick: () => dialog.close() }, 'Fechar'),
@@ -83,7 +95,7 @@ export function tableMenu(onHandStyle: () => void, deal: () => DealControl) {
     },
     '☰',
   );
-  return { button, dialog };
+  return { button, dialog, extras };
 }
 
 export function leaveFullscreen(): void {

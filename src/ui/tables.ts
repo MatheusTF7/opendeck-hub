@@ -26,7 +26,7 @@ const tables: Record<string, TableKind> = {
   },
   [buraco.id]: {
     open: (root, port) => new BuracoTable(root, port),
-    progress: ({ round, score }: BuracoView) => `Rodada ${round}, placar ${score[0]} a ${score[1]}`,
+    progress: ({ round, score }: BuracoView) => `Rodada ${round}, placar ${score.join(' a ')}`,
   },
 };
 

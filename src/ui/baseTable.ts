@@ -74,6 +74,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   /** Nomes dos lados 1, 2 e 3. */
   protected readonly plates = [1, 2, 3].map((side) => h('div', { className: `plate side-${side}` }));
   protected readonly board: HTMLElement;
+  protected readonly menu: ReturnType<typeof tableMenu>;
   private readonly resize = new ResizeObserver(() => void this.layout());
 
   protected view: View;
@@ -85,7 +86,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   /** `lifted`: já saiu da mão, a caminho do lixo, e segue o dedo. */
   private dragging: { card: Card; at: Point; lifted: boolean } | null = null;
   /** Mostra onde soltar a carta para descartar. */
-  private readonly dropMark = h('div', { className: 'drop', hidden: true, ariaHidden: 'true' }, h('span'));
+  protected readonly dropMark = h('div', { className: 'drop', hidden: true, ariaHidden: 'true' }, h('span'));
   private geometry: Geometry | null = null;
   private handStyle = currentHandStyle();
   /** Ação enviada ao host, ainda sem resposta. */
@@ -121,13 +122,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       (dropped) => this.release(dropped),
     );
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
-    const menu = tableMenu(
+    const menu = (this.menu = tableMenu(
       () => {
         this.handStyle = currentHandStyle();
         void this.layout();
       },
       () => this.port.deal,
-    );
+    ));
     this.board = h(
       'div',
       { className: 'board' },
@@ -307,7 +308,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       const away = this.online[seat] === false;
       const note = away ? 'desconectado' : this.plateNote(seat);
       plate.hidden = false;
-      plate.textContent = this.plateText(seat);
+      plate.replaceChildren(h('span', {}, this.plateText(seat)));
       plate.classList.toggle('away', away);
       if (note) plate.append(h('small', {}, note));
     }

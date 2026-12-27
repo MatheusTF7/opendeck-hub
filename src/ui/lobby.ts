@@ -90,7 +90,12 @@ export class Lobby {
         h('b', {}, game.name),
         ...(drawn && !playing ? [h('small', {}, inPairs(game, seats.length) ? 'duplas por sorteio' : 'lugares por sorteio')] : []),
       ),
-      ...seats.map((_, seat) => this.seat(room, seat, inPairs(game, seats.length) && (!drawn || playing))),
+      ...seats.map((_, seat) => {
+        const chair = this.seat(room, seat, inPairs(game, seats.length) && (!drawn || playing));
+        // Com três em um jogo de duplas, cada um joga por si e já tem aqui a cor que terá na mesa.
+        if (game.partners && seats.length === 3 && (!drawn || playing)) chair.classList.add(`team-${seat}`);
+        return chair;
+      }),
     );
 
     const missing = seats.filter((player) => !player).length;

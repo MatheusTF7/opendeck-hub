@@ -2,7 +2,7 @@ import { settingsAt, type AnyGame, type GameSetting } from '../core/match';
 import { isDraw } from '../core/draw';
 import { findGame, games } from '../games';
 import { h } from './dom';
-import { loadChoice, type GameChoice } from './choices';
+import { inPairs, loadChoice, type GameChoice } from './choices';
 
 /** Quantas regras, as primeiras do jogo, aparecem sempre no resumo. */
 const MAIN_RULES = 3;
@@ -96,7 +96,8 @@ export function seatsField(choice: GameChoice, onChange: () => void): HTMLElemen
 
 /** Um campo por regra. Cada mudança já fica em `choice`. */
 export function ruleFields(choice: GameChoice, onChange: () => void): HTMLElement[] {
-  const settings = settingsAt(findGame(choice.game)!, choice.seats);
+  const game = findGame(choice.game)!;
+  const settings = settingsAt(game, choice.seats);
   const set = (id: string, value: number) => {
     choice.settings = { ...choice.settings, [id]: value };
     onChange();
@@ -105,8 +106,10 @@ export function ruleFields(choice: GameChoice, onChange: () => void): HTMLElemen
     const value = choice.settings[setting.id]!;
     const pick = (next: number) => set(setting.id, next);
     if (!('choices' in setting)) return stepper(setting, value, pick);
+    // Com três em um jogo de duplas, só há lugares para sortear.
+    const plain = setting.id === 'seating' && !inPairs(game, choice.seats);
     return setting.toggle
-      ? toggle(setting.toggle, value === 1, (on) => pick(Number(on)))
+      ? toggle(plain ? { ...setting.toggle, label: 'Sortear lugares' } : setting.toggle, value === 1, (on) => pick(Number(on)))
       : segments(setting.label, setting.choices, value, pick);
   };
   // As chaves ficam juntas, depois das outras, e os sorteios à parte.
