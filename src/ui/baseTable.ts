@@ -116,11 +116,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     root: HTMLElement,
     protected port: TablePort<Event, View, Action>,
   ) {
-    this.scene = new CardScene(
-      (id) => this.tap(id),
-      (id, at) => this.drag(id, at),
-      (dropped) => this.release(dropped),
-    );
+    this.scene = this.createScene();
     const exit = h('button', { className: 'exit', type: 'button', onclick: () => this.port.onExit() }, 'Sair');
     const menu = (this.menu = tableMenu(
       () => {
@@ -145,6 +141,14 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.dialog.addEventListener('cancel', (event) => event.preventDefault());
     this.view = port.viewFor(port.seat ?? 0);
     root.replaceChildren(this.board);
+  }
+
+  protected createScene(): CardScene {
+    return new CardScene(
+      (id) => this.tap(id),
+      (id, at) => this.drag(id, at),
+      (dropped) => this.release(dropped),
+    );
   }
 
   protected start(): void {

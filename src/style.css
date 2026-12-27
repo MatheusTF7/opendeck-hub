@@ -454,7 +454,7 @@ h1:focus { outline: none; }
 .team-1 { --team: var(--team-1); --field: var(--field-1); }
 .team-2 { --team: var(--team-2); --field: var(--field-2); }
 .world { position: absolute; inset: 0; }
-.buraco.settled .world { transition: transform 0.5s; }
+.buraco.moving .world { transition: transform 0.5s; }
 .rim, .zone { position: absolute; top: 0; left: 0; }
 .rim { border-radius: 46px; background: #3c2a22; }
 .rim[hidden], .zone[hidden] { display: none; }
@@ -462,7 +462,7 @@ h1:focus { outline: none; }
 .buraco.settled .zone, .buraco.settled .rim { transition: translate 0.32s, width 0.32s, height 0.32s; }
 .zone.active { background: color-mix(in srgb, var(--team) 14%, var(--field)); }
 .zone b { position: absolute; top: 4px; right: 14px; line-height: var(--strip); font-size: 0.8125rem; font-weight: 600; }
-.buraco:not(.wide) .zone:not(:nth-child(2)) b { left: 0; right: 0; text-align: center; }
+.buraco:not(.wide) .zone:not(:first-child) b { left: 0; right: 0; text-align: center; }
 .zone p { position: absolute; inset: var(--strip) 8px 0; margin: 0; display: grid; place-content: center; text-align: center; font-size: 0.8125rem; color: color-mix(in srgb, var(--ink) 80%, var(--team)); }
 .buraco header { gap: 8px; }
 .buraco .team { padding-left: 8px; border-left: 4px solid var(--team); }
@@ -549,9 +549,27 @@ h1:focus { outline: none; }
   .buraco.wide .controls button { min-height: 38px; padding-inline: 10px; }
 }
 
-/* A mesa vista de longe, inclinada, com a espessura do tampo à mostra. */
-.outside .rim { box-shadow: 0 16px 0 #231713, 0 40px 60px rgb(0 0 0 / 0.5); }
+/* Em terceira pessoa: um tampo só, inclinado, que gira com o dedo. A mão fica fora dele, de frente. */
+.facing { position: absolute; inset: 0; pointer-events: none; }
+.held { pointer-events: none; }
+.held .card { pointer-events: auto; animation: appear 0.25s; }
+.board:not(.outside) :is(.slab, .turns) { display: none; }
+.board.outside { touch-action: none; cursor: grab; }
+.board.turning { cursor: grabbing; }
+.outside .over { z-index: 200; }
 .outside .prompt { z-index: 210; }
+.outside .rim { transition: none; }
+.outside .rim::after { content: ''; position: absolute; inset: 9px; border-radius: 37px; background: radial-gradient(#23705a, #174b3e); box-shadow: inset 0 0 14px rgb(0 0 0 / 0.45); }
+.slab { position: absolute; border-radius: 46px; background: #231713; pointer-events: none; animation: appear 0.3s 0.3s backwards; }
+.slab:not(.slab ~ .slab) { box-shadow: 0 0 50px 10px rgb(0 0 0 / 0.5); }
+.buraco.outside .zone { border: 2px solid color-mix(in srgb, var(--team) 45%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--team) 9%, transparent); transition: none; }
+.buraco.outside .zone.active { border-color: var(--accent); }
+/* Na mesa estreita do celular, os rótulos não podem cobrir as cartas. */
+.outside .tags .see-pile span { padding: 0 5px; font-size: 0.625rem; }
+.buraco.outside .plate { padding-inline: 9px; font-size: 0.75rem; }
+.turns { position: absolute; z-index: 2; left: 8px; right: 8px; display: flex; justify-content: space-between; pointer-events: none; }
+.turns .exit { display: grid; place-items: center; width: 44px; min-width: 0; padding: 0; background: var(--table-deep); pointer-events: auto; }
+@keyframes appear { from { opacity: 0; } }
 
 /* Um jogo da mesa, ou o lixo, de perto. */
 .inspect { width: min(720px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--table-deep); color: var(--ink); }

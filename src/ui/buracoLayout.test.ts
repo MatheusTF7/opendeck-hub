@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import {
-  FOOT, layPiles, outsideLayout, outsideView, packMelds, tableLayout, TAIL, type MeldStyle, type Rect, type TableLayout,
+  FOOT, layPiles, cameraOver, outsideLayout, packMelds, tableLayout, tablePlan, TAIL, TILT, turnPoint, type MeldStyle, type Rect, type TableLayout,
 } from './buracoLayout';
 
 const expectInside = (area: Rect, { x, y, width, height }: Rect, about: string) => {
@@ -71,11 +71,59 @@ test.each(screens)('%s: nada se cobre e tudo cabe, com 2, 3 ou 4 jogadores', (_,
   }
 });
 
-test.each(screens)('%s: na visão de fora também', (_, { width, height, cardWidth }) => {
+const areaOf = ({ width, height, handHeight }: (typeof screens)[number][1]): Rect => {
+  const lying = width > height;
+  return { x: 6, y: lying ? 6 : 68, width: width - 12, height: height - handHeight - (lying ? 82 : 186) };
+};
+
+test.each(screens)('%s: em terceira pessoa, cada um tem o próprio lugar, de qualquer lado', (_, size) => {
+  const plan = tablePlan(areaOf(size));
   for (const seats of [2, 3, 4]) {
-    const { plan } = outsideView({ x: 8, y: 68, width: width - 16, height: height - (width > height ? 74 : 184) });
-    for (const melds of deals) {
-      expectTable(outsideLayout(plan, cardWidth, seats), cardWidth, melds, melds, `${seats} jogadores, ${melds}`);
+    for (const turn of [-1, 0, 1, 2, 3]) {
+      const table = outsideLayout(plan, size.cardWidth, seats, turn);
+      const about = `${seats} jogadores, ${turn} quartos`;
+      expect(table.rivals.length + 1, about).toBe(seats);
+      const all = [table.ours.rect, ...table.rivals.map(({ rect }) => rect), table.piles];
+      all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(overlap(a, b), about).toBe(false)));
+      const seen = turn % 2 === 0 ? plan : {
+        x: plan.x + (plan.width - plan.height) / 2, y: plan.y + (plan.height - plan.width) / 2, width: plan.height, height: plan.width,
+      };
+      for (const rect of all) expectInside(seen, rect, about);
+      // Cada mão fica sempre no mesmo ponto do tampo.
+      const still = outsideLayout(plan, size.cardWidth, seats);
+      for (const [side, hand] of Object.entries(table.hands)) {
+        const spot = turnPoint(hand, plan, -turn);
+        const { x, y } = still.hands[Number(side) as 0]!;
+        expect(spot.x, about).toBeCloseTo(x);
+        expect(spot.y, about).toBeCloseTo(y);
+      }
+    }
+  }
+});
+
+test.each(screens)('%s: em terceira pessoa, os jogos cabem no lugar de cada um', (_, size) => {
+  const plan = tablePlan(areaOf(size));
+  for (const seats of [2, 4]) {
+    for (const turn of [0, 1]) {
+      const { ours, rivals } = outsideLayout(plan, size.cardWidth, seats, turn);
+      for (const { melds } of [ours, ...rivals]) {
+        expectMelds([7, 4, 3], melds, size.cardWidth, 'compact', `${seats} jogadores, ${turn} quartos`);
+      }
+    }
+  }
+});
+
+test.each(screens)('%s: girada e inclinada, a mesa inteira continua à vista', (_, size) => {
+  const area = areaOf(size);
+  const plan = tablePlan(area);
+  for (let yaw = -180; yaw <= 360; yaw += 15) {
+    for (const tilt of [TILT.min, TILT.start, TILT.max]) {
+      const { project } = cameraOver(area, plan, { yaw, tilt });
+      const { x, y, width, height } = plan;
+      const edges = [[x, y + height / 2], [x + width, y + height / 2], [x + width / 2, y], [x + width / 2, y + height]];
+      for (const [px, py] of edges) {
+        expectInside(area, { ...project({ x: px!, y: py! }), width: 0, height: 0 }, `${yaw}°, ${tilt}°`);
+      }
     }
   }
 });
@@ -92,16 +140,6 @@ test('reduzidas, as cartas de um jogo não se cobrem e deixam lugar para o selo'
 
 test('reduzidas, em uma parte estreita da mesa os jogos ficam em colunas', () => {
   expect(packMelds([7, 5, 3], { x: 0, y: 0, width: 100, height: 400 }, 71, 'compact').mini).toBe('strip');
-});
-
-test('inclinada, a mesa ocupa exatamente a área visível', () => {
-  const area = { x: 10, y: 60, width: 400, height: 300 };
-  const { plan, transform } = outsideView(area);
-  const [, distance, degrees] = /perspective\((.+)px\) rotateX\((.+)deg\)/.exec(transform)!.map(Number);
-  const angle = (degrees! * Math.PI) / 180;
-  const far = distance! / (distance! + plan.height * Math.sin(angle));
-  expect(plan.height * Math.cos(angle) * far).toBeCloseTo(area.height);
-  expect(plan.y + plan.height).toBeCloseTo(area.y + area.height);
 });
 
 test('quem tem jogos maiores ganha mais espaço no celular em pé', () => {

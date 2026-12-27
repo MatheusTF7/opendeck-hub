@@ -44,7 +44,7 @@ export interface Pill extends Point {
   inset: number;
 }
 
-/** A mão fechada de um jogador, ou a de quem joga, na visão de fora. */
+/** A mão fechada de um jogador; em terceira pessoa, a de quem joga também. */
 export interface HandSpot extends Point {
   rotation: 0 | 90;
   scale: number;
@@ -60,7 +60,10 @@ export interface TableLayout {
   /** A borda da mesa; em pé não há. */
   rim: Rect | null;
   ours: Field;
-  /** Da esquerda para a direita. Com quatro, deitado, os dois lados são da mesma dupla. */
+  /**
+   * Da esquerda para a direita. Com quatro, deitado, os dois lados são da mesma dupla.
+   * Em terceira pessoa, todos os outros lugares, inclusive o do parceiro.
+   */
   rivals: Field[];
   /** Monte, mortos e lixo. */
   piles: Rect;
@@ -259,100 +262,179 @@ function split(
   return best.share;
 }
 
-// ---- Visão de fora ----
+// ---- Terceira pessoa ----
 
-/** Inclinação da mesa, em graus, e distância de quem olha, em alturas da área visível. */
-const TILT = 35;
+/** Distância de quem olha, em alturas da área visível. */
 const DISTANCE = 2.5;
+/** Raio dos cantos do tampo (ver style.css). */
+const CORNER_RADIUS = 46;
+/** Largura da borda de madeira (ver style.css). */
+const WOOD = 9;
+/** Inclinação da mesa, em graus: 0 é vista de cima. */
+export const TILT = { start: 32, min: 8, max: 58 };
 
-export interface OutsideView {
-  /** A mesa vista de cima, antes de inclinar. Encosta na base da área visível e passa do topo dela. */
-  plan: Rect;
-  transform: string;
+export interface CameraAngle {
+  /** Quanto a mesa girou, em graus, no sentido do relógio. */
+  yaw: number;
+  tilt: number;
+}
+
+export interface Camera {
+  /** `depth` px abaixo do tampo, para desenhar a espessura dele. */
+  transform(depth?: number): string;
   origin: string;
+  /** Onde um ponto do tampo aparece na tela. */
+  project(point: Point): Point;
 }
 
-/** Quanto a mesa precisa medir, vista de cima, para ocupar `area` depois de inclinada. */
-export function outsideView(area: Rect): OutsideView {
-  const { x, y, width, height } = area;
-  const angle = (TILT * Math.PI) / 180;
-  const length = (height * DISTANCE) / (DISTANCE * Math.cos(angle) - Math.sin(angle));
-  const bottom = y + height;
-  return {
-    plan: { x, y: bottom - length, width, height: length },
-    transform: `perspective(${height * DISTANCE}px) rotateX(${TILT}deg)`,
-    origin: `${x + width / 2}px ${bottom}px`,
-  };
-}
+const centerOf = ({ x, y, width, height }: Rect): Point => ({ x: x + width / 2, y: y + height / 2 });
 
-/** A mesa inteira, com todos sentados em volta e as mãos na frente de cada um. */
-export function outsideLayout(plan: Rect, cardWidth: number, seats: number): TableLayout {
-  const cardHeight = cardWidth * 1.4;
-  const rimWidth = 10;
-  const inner = {
-    x: plan.x + rimWidth, y: plan.y + rimWidth, width: plan.width - 2 * rimWidth, height: plan.height - 2 * rimWidth,
+/** Enquadra a mesa: gire quanto girar, ela aparece inteira e no meio da área. */
+export function cameraOver(area: Rect, plan: Rect, { yaw, tilt }: CameraAngle): Camera & { scale: number } {
+  const center = centerOf(plan);
+  const target = centerOf(area);
+  const distance = Math.max(area.height, area.width * 0.6) * DISTANCE;
+  const [turn, lean] = [(yaw * Math.PI) / 180, (tilt * Math.PI) / 180];
+  const see = (scale: number, { x, y }: Point) => {
+    const across = (x * Math.cos(turn) - y * Math.sin(turn)) * scale;
+    const along = (x * Math.sin(turn) + y * Math.cos(turn)) * scale;
+    const near = distance / Math.max(distance - along * Math.sin(lean), 1);
+    return { x: across * near, y: along * Math.cos(lean) * near };
   };
-  const strip = 34;
-  const middle = inner.x + inner.width / 2;
-  const scale = Math.min(0.9, (inner.width * 0.1) / cardHeight);
-  const depth = cardHeight * scale + 10;
-  const ownScale = Math.min(1.1, scale * 1.4);
-  const ownDepth = cardHeight * ownScale + 14;
-  const spread = inner.width * 0.22;
-  const bottom = inner.y + inner.height;
-  const pills: TableLayout['pills'] = {};
-  const hands: TableLayout['hands'] = {
-    0: { x: middle, y: bottom - ownDepth / 2, rotation: 0, scale: ownScale, spread: inner.width * 0.3 },
+  const [w, l] = [plan.width / 2, plan.height / 2];
+  const cut = CORNER_RADIUS * 0.293;
+  const edge = [-1, 1].flatMap((i) => [-1, 1].flatMap((j) => [
+    { x: i * w, y: j * (l - CORNER_RADIUS) },
+    { x: i * (w - cut), y: j * (l - cut) },
+    { x: i * (w - CORNER_RADIUS), y: j * l },
+  ]));
+  const bounds = (scale: number) => {
+    const seen = edge.map((point) => see(scale, point));
+    const [xs, ys] = [seen.map(({ x }) => x), seen.map(({ y }) => y)];
+    return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
   };
-  const across = () => {
-    // A mão e o nome, lado a lado, sem invadir a parte dos adversários.
-    const open = inner.width * 0.16;
-    const held = open + cardWidth * scale;
-    const name = inner.width * 0.16;
-    const left = middle - (held + 8 + name) / 2;
-    hands[2] = { x: left + held / 2, y: inner.y + depth / 2, rotation: 0, scale, spread: open };
-    pills[2] = { x: left + held + 8, y: inner.y + depth / 2, maxWidth: name, inset: 0 };
-  };
-  const base = { wide: true, strip, rim: plan, pills, hands, pilesGap: 0 };
-  if (seats === 2) {
-    across();
-    const pileHeight = cardHeight * 0.8;
-    const half = (inner.height - pileHeight - 20) / 2;
-    const part = (y: number, side: Side, top: number, end: number): Field => {
-      const rect = { x: inner.x, width: inner.width, y, height: half };
-      const melds = inset(rect, top);
-      return { rect, melds: { ...melds, height: melds.height - end }, sides: [side] };
-    };
-    return {
-      ...base,
-      rivals: [part(inner.y, 2, depth + 6, 0)],
-      ours: part(bottom - half, 0, 6, ownDepth),
-      piles: { x: middle - inner.width * 0.3, width: inner.width * 0.6, y: inner.y + half + 10, height: pileHeight },
-    };
+  let scale = 0;
+  for (let step = 2; step > 0.001; step /= 2) {
+    const { left, right, top, bottom } = bounds(scale + step);
+    if (right - left <= area.width && bottom - top <= area.height) scale += step;
   }
-  const pair = seats === 4;
-  const [left, center, right] = thirds(inner, pair ? 0.29 : 0.32);
-  if (pair) across();
-  const centerTop = inner.y + (pair ? depth : 6) + 6;
-  const pileHeight = Math.min(cardHeight * 0.8, center.width * 0.3);
-  const y = inner.y + inner.height * 0.52;
-  const wing = (part: Pick<Rect, 'x' | 'width'>, side: 1 | 3): Field => {
-    const rect = { ...part, y: inner.y, height: inner.height };
-    const edge = side === 3 ? part.x : part.x + part.width - depth;
-    hands[side] = { x: edge + depth / 2, y, rotation: 90, scale, spread: Math.min(spread, inner.height * 0.3) };
-    pills[side] = {
-      x: part.x + 14, y: inner.y + strip / 2 + 14, maxWidth: part.width - 28, inset: 0,
-    };
-    const melds = inset(rect, strip + 26);
-    return { rect, melds: { ...melds, x: melds.x + (side === 3 ? depth : 0), width: melds.width - depth }, sides: [side] };
-  };
-  const rect = { ...center, y: inner.y, height: inner.height };
-  const melds = inset(rect, centerTop - inner.y + pileHeight + 14);
+  const { left, right, top, bottom } = bounds(scale);
+  const move = { x: target.x - center.x - (left + right) / 2, y: target.y - center.y - (top + bottom) / 2 };
   return {
-    ...base,
-    ours: { rect, melds: { ...melds, height: melds.height - ownDepth }, sides: pair ? [0, 2] : [0] },
-    rivals: [wing(left, 3), wing(right, 1)],
-    piles: { x: center.x + 8, width: center.width - 16, y: centerTop, height: pileHeight },
+    scale,
+    origin: `${center.x}px ${center.y}px`,
+    transform: (depth = 0) =>
+      `translate(${move.x}px, ${move.y}px) perspective(${distance}px) rotateX(${tilt}deg) ` +
+      `translateZ(${-depth}px) rotateZ(${yaw}deg) scale(${scale})`,
+    project({ x, y }) {
+      const seen = see(scale, { x: x - center.x, y: y - center.y });
+      return { x: center.x + move.x + seen.x, y: center.y + move.y + seen.y };
+    },
+  };
+}
+
+/** O tampo visto de cima, do tamanho que preenche a área quando visto do próprio lugar. */
+export function tablePlan(area: Rect): Rect {
+  const { x, y } = centerOf(area);
+  const sized = (width: number, height: number) => ({ x: x - width / 2, y: y - height / 2, width, height });
+  // Longe de um quadrado, a mesa encolheria demais ao ser vista de lado.
+  const ratio = Math.min(Math.max((area.height * 1.25) / area.width, 0.62), 1.3);
+  const whole = sized(area.width, area.width * ratio);
+  const { scale } = cameraOver(area, whole, { yaw: 0, tilt: TILT.start });
+  return sized(whole.width * scale, whole.height * scale);
+}
+
+/** Gira um ponto em volta do centro do tampo, em quartos de volta no sentido do relógio. */
+export function turnPoint({ x, y }: Point, plan: Rect, quarters: number): Point {
+  const center = centerOf(plan);
+  const turns = ((quarters % 4) + 4) % 4;
+  let [dx, dy] = [x - center.x, y - center.y];
+  for (let i = 0; i < turns; i++) [dx, dy] = [-dy, dx];
+  return { x: center.x + dx, y: center.y + dy };
+}
+
+/**
+ * A mesa inteira: um tampo só, com um lugar na frente de cada jogador e o monte no centro.
+ * `turn` são os quartos de volta que a mesa já girou. As posições saem como se ela estivesse
+ * parada e a pessoa tivesse mudado de lado: assim as cartas sempre ficam de pé para quem olha.
+ */
+export function outsideLayout(plan: Rect, cardWidth: number, seats: number, turn = 0): TableLayout {
+  const cardHeight = cardWidth * 1.4;
+  const center = centerOf(plan);
+  const [width, height] = turn % 2 === 0 ? [plan.width, plan.height] : [plan.height, plan.width];
+  const inner = {
+    x: center.x - width / 2 + WOOD, y: center.y - height / 2 + WOOD, width: width - 2 * WOOD, height: height - 2 * WOOD,
+  };
+  const short = Math.min(inner.width, inner.height);
+  const scale = Math.min(0.8, (short * 0.11) / cardHeight);
+  const depth = cardHeight * scale + 8;
+  const strip = Math.min(Math.max(short * 0.08, 18), 30);
+  const spread = short * 0.2;
+  const taken: readonly Side[] = seats === 2 ? [0, 2] : seats === 3 ? [0, 1, 3] : [0, 1, 2, 3];
+  /** Quem está em cada lado de quem olha. */
+  const at = (seen: Side) => taken.find((side) => (((side - turn) % 4) + 4) % 4 === seen);
+  const [near, right, far, left] = [at(0), at(1), at(2), at(3)];
+  const edge = (side: Side | undefined) => (side === undefined ? 6 : depth + 6);
+  const core = {
+    x: inner.x + edge(left),
+    y: inner.y + edge(far),
+    width: inner.width - edge(left) - edge(right),
+    height: inner.height - edge(far) - edge(near),
+  };
+  const wings = left !== undefined || right !== undefined;
+  const ends = Number(far !== undefined) + Number(near !== undefined);
+  const gap = 6;
+  const pileMost = cardHeight * 0.9;
+  const middle = ends === 0
+    ? core.height
+    : wings ? core.height * (ends === 2 ? 0.42 : 0.62) : Math.min(pileMost, core.height * 0.24);
+  const end = ends === 0 ? 0 : (core.height - middle) / ends - gap;
+  const middleY = core.y + (far === undefined ? 0 : end + gap);
+
+  const pills: TableLayout['pills'] = {};
+  const hands: TableLayout['hands'] = {};
+  const fields: Field[] = [];
+  const place = (side: Side, rect: Rect, top = 5) => fields.push({ rect, melds: inset(rect, top), sides: [side] });
+  const sit = (side: Side, y: number) => {
+    const beside = center.x + (spread + cardWidth * scale) / 2 + 8;
+    hands[side] = { x: center.x, y, rotation: 0, scale, spread };
+    pills[side] = { x: beside, y, maxWidth: inner.x + inner.width - 30 - beside, inset: 0 };
+  };
+  // Onde as mãos dos lados não alcançam, a largura toda da mesa está livre.
+  const reach = (spread + cardWidth * scale) / 2 + 4;
+  const free = middleY <= center.y - reach && middleY + middle >= center.y + reach;
+  const row = wings && free ? { x: inner.x + 8, width: inner.width - 16 } : { x: core.x, width: core.width };
+  if (far !== undefined) {
+    sit(far, inner.y + depth / 2);
+    place(far, { ...row, y: core.y, height: end });
+  }
+  if (near !== undefined) {
+    sit(near, inner.y + inner.height - depth / 2);
+    place(near, { ...row, y: core.y + core.height - end, height: end });
+  }
+  const wing = core.width * (left !== undefined && right !== undefined ? 0.34 : 0.55);
+  const beside = (side: Side, x: number, handX: number) => {
+    hands[side] = { x: handX, y: center.y, rotation: 90, scale, spread };
+    pills[side] = { x: x + 4, y: middleY + strip / 2 + 4, maxWidth: wing - 8, inset: 0 };
+    place(side, { x, width: wing, y: middleY, height: middle }, strip + 8);
+  };
+  if (left !== undefined) beside(left, core.x, inner.x + depth / 2);
+  if (right !== undefined) beside(right, core.x + core.width - wing, inner.x + inner.width - depth / 2);
+  const pileX = core.x + (left === undefined ? 0 : wing) + gap;
+  const pileWidth = core.x + core.width - (right === undefined ? 0 : wing) - gap - pileX;
+  // Em um meio estreito, o lixo fica abaixo do monte (ver layPiles).
+  const pileHeight = Math.min(pileWidth < middle ? pileWidth * 2 : pileMost, middle);
+  const ours = fields.find(({ sides }) => sides[0] === 0)!;
+  return {
+    wide: true,
+    strip,
+    rim: plan,
+    ours,
+    rivals: fields.filter((field) => field !== ours),
+    piles: { x: pileX, width: pileWidth, y: middleY + (middle - pileHeight) / 2, height: pileHeight },
+    pilesGap: 0,
+    pills,
+    hands,
   };
 }
 
@@ -398,7 +480,7 @@ const SMALLEST = 0.1;
 
 /** Na mesa, um jogo nunca fica maior que a mão. */
 const LARGEST = 0.92;
-/** De fora, a mesa é maior que a tela, e as cartas acompanham. */
+/** Em terceira pessoa, a mesa é maior que a tela, e as cartas acompanham. */
 export const OUTSIDE_LARGEST = 1.15;
 
 /** Arruma jogos de `sizes` cartas na área, no maior tamanho que couber, até `most`. */
@@ -474,7 +556,7 @@ function inRows(sizes: readonly number[], area: Rect, cardWidth: number, most: n
 /** Largura do selo ao lado de um jogo em linha, com a folga. */
 export const TAIL = 44;
 /** Jogos menores que isto ainda não têm selo: não chegam perto de uma canastra. */
-const SEALED = 5;
+export const SEALED = 5;
 
 /** Cartas reduzidas, lado a lado e sem se cobrir, em linha ou em coluna: o que deixar a letra maior. */
 function inMinis(sizes: readonly number[], area: Rect, cardWidth: number, most: number): PackedMelds {
@@ -567,6 +649,7 @@ export function layPiles(
   closed: boolean,
   gap = 0,
 ): LaidPiles {
+  if (gap === 0 && area.height > area.width) return stackPiles(area, cardWidth, count, hasMortos, closed);
   const scale = Math.min(area.height / (cardWidth * 1.4), (area.width - gap) / (cardWidth * 3.6));
   const w = cardWidth * scale;
   const h = w * 1.4;
@@ -593,5 +676,33 @@ export function layPiles(
       y,
     })),
     pileRect: { x: pileLeft, y: y - h / 2, width: pileWidth, height: h },
+  };
+}
+
+/** Em uma área mais alta que larga: o monte e os mortos em cima, o lixo embaixo. */
+function stackPiles(area: Rect, cardWidth: number, count: number, hasMortos: boolean, closed: boolean): LaidPiles {
+  const between = 6;
+  const scale = Math.min(0.9, (area.height - between) / (cardWidth * 2.8), (area.width - 6) / (cardWidth * 1.8));
+  const w = cardWidth * scale;
+  const h = w * 1.4;
+  const mortoScale = scale * 0.55;
+  const center = area.x + area.width / 2;
+  const top = area.y + (area.height - 2 * h - between) / 2;
+  const mortosWidth = hasMortos ? 6 + w * 0.77 : 0;
+  const stock = { x: center - mortosWidth / 2, y: top + h / 2 };
+  const visible = closed ? 1 : Math.min(count, Math.max(Math.floor((area.width - w) / (w * STEP) + 0.001) + 1, 1));
+  const step = visible > 1 ? Math.min(w * 0.5, (area.width - w) / (visible - 1)) : 0;
+  const width = w + (Math.max(visible, 1) - 1) * step;
+  const y = top + h + between + h / 2;
+  return {
+    scale,
+    mortoScale,
+    stock,
+    mortos: { x: stock.x + w / 2 + 6 + w * 0.385, y: stock.y },
+    pile: Array.from({ length: count }, (_, i) => ({
+      x: center - width / 2 + w / 2 + Math.max(i - (count - visible), 0) * step,
+      y,
+    })),
+    pileRect: { x: center - width / 2, y: y - h / 2, width, height: h },
   };
 }
