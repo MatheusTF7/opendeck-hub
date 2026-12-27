@@ -1,6 +1,8 @@
 import type { Card } from '../core/cards';
 import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import type { Seat } from '../core/table';
+import { readSaved, writeSaved } from '../net/storage';
+import { isArenaWide } from './arenaLayout';
 import type { Rect } from './buracoLayout';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
@@ -41,6 +43,7 @@ export interface Geometry {
   center: Point;
   /** Centro da mão em cada lado: 0 embaixo, 1 direita, 2 em cima, 3 esquerda. */
   sides: [Point, Point, Point, Point];
+  arena?: Rect;
 }
 
 interface HandLook {
@@ -71,11 +74,24 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly controls = h('div', { className: 'controls' });
   protected readonly dialog = h('dialog', { className: 'result' });
   private readonly prompt = h('div', { className: 'prompt' }, this.status, this.controls);
+  private readonly arenaPlayers = h('ul', { className: 'arena-players', ariaLabel: 'Jogadores da mesa' });
+  private readonly arenaSurface = h('div', { className: 'arena-surface', ariaHidden: 'true' });
+  private readonly arenaSlotLayer = h('div', { className: 'arena-slots' });
+  protected arena = readSaved('table-view') === 'arena';
+  private readonly arenaButton = h('button', {
+    className: 'table-view',
+    type: 'button',
+    ariaLabel: 'Mesa Arena',
+    onclick: () => this.toggleArena(),
+  }, h('span', { className: 'table-view-icon', ariaHidden: 'true' }), h('span', {}, 'Arena'));
   /** Nomes dos lados 1, 2 e 3. */
   protected readonly plates = [1, 2, 3].map((side) => h('div', { className: `plate side-${side}` }));
   protected readonly board: HTMLElement;
   protected readonly menu: ReturnType<typeof tableMenu>;
   private readonly resize = new ResizeObserver(() => void this.layout());
+  private readonly promptResize = new ResizeObserver(() => {
+    if (this.arena) void this.layout();
+  });
 
   protected view: View;
   protected selected: Card | null = null;
@@ -128,8 +144,11 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.board = h(
       'div',
       { className: 'board' },
-      h('header', {}, this.scoreBar, menu.button, exit),
+      h('header', {}, this.scoreBar, this.arenaButton, menu.button, exit),
       this.info,
+      this.arenaPlayers,
+      this.arenaSurface,
+      this.arenaSlotLayer,
       this.scene.element,
       this.dropMark,
       ...this.plates,
@@ -140,6 +159,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     // Esc não pode fechar o resultado: sem ele não há como seguir.
     this.dialog.addEventListener('cancel', (event) => event.preventDefault());
     this.view = port.viewFor(port.seat ?? 0);
+    this.showArena();
     root.replaceChildren(this.board);
   }
 
@@ -155,6 +175,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     const seat = this.port.seat ?? this.waitingFor(this.view) ?? 0;
     this.join(seat);
     this.resize.observe(this.board);
+    this.promptResize.observe(this.prompt);
     void this.open();
   }
 
@@ -194,6 +215,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.closed = true;
     this.unsubscribe();
     this.resize.disconnect();
+    this.promptResize.disconnect();
     leaveFullscreen();
   }
 
@@ -229,6 +251,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.port = port;
     this.online = online;
     this.drawPlates();
+    this.drawArenaPlayers();
   }
 
   // ---- Fila de atualizações ----
@@ -300,7 +323,62 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected drawTable(): void {
     this.drawScore();
     this.drawPlates();
+    this.drawArenaPlayers();
     this.controls.replaceChildren();
+  }
+
+  private toggleArena(): void {
+    this.arena = !this.arena;
+    writeSaved('table-view', this.arena ? 'arena' : 'classic');
+    this.dragging = null;
+    this.showArena();
+    this.tableViewChanged();
+    this.drawArenaPlayers();
+    void this.layout(0);
+  }
+
+  private showArena(): void {
+    this.board.classList.toggle('arena', this.arena);
+    this.arenaButton.ariaPressed = String(this.arena);
+    this.arenaButton.title = this.arena ? 'Voltar à mesa clássica' : 'Ver a mesa Arena';
+  }
+
+  protected tableViewChanged(): void {}
+
+  protected arenaTeam(_seat: Seat): number | undefined {
+    return undefined;
+  }
+
+  private drawArenaPlayers(): void {
+    if (!this.arena) return;
+    const { seat: own, handCounts } = this.view;
+    const turn = this.waitingFor(this.view);
+    this.arenaPlayers.replaceChildren(...handCounts.map((_, offset) => {
+      const seat = (own + offset) % handCounts.length;
+      const count = handCounts[seat]!;
+      const team = this.arenaTeam(seat);
+      const active = seat === turn;
+      const name = seat === own && this.port.seat !== null ? `${this.name(seat)} (você)` : this.name(seat);
+      const note = this.online[seat] === false ? 'Desconectado' : this.plateNote(seat);
+      return h('li', { className: team === undefined ? '' : `team-${team}`, ariaCurrent: active ? 'true' : null },
+        h('strong', { title: name }, name),
+        h('small', {}, active ? 'Na vez' : '', active && note ? ' · ' : '', note ?? ''),
+        h('span', { className: 'arena-count', ariaLabel: `${count} ${count === 1 ? 'carta' : 'cartas'}` }, String(count)),
+      );
+    }));
+    this.board.classList.toggle('your-turn', own === turn);
+  }
+
+  protected drawArenaSlots(slots: readonly { rect: Rect; text: string; active?: boolean }[]): void {
+    this.arenaSlotLayer.replaceChildren(...slots.map(({ rect, text, active }) => {
+      const slot = h('div', { className: `arena-slot${active ? ' available' : ''}` }, h('span', {}, text));
+      this.setArenaRect(slot, rect);
+      return slot;
+    }));
+  }
+
+  private setArenaRect(element: HTMLElement, { x, y, width, height }: Rect): void {
+    Object.assign(element.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
   }
 
   private drawPlates(): void {
@@ -513,6 +591,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     if (this.closed) return;
     const geometry = (this.geometry = this.measure());
     this.drawDropMark(geometry);
+    this.board.classList.toggle('arena-deck', this.arena && this.deck !== null);
     if (!this.deck) return this.scene.render(this.place(geometry), ms);
     const from = this.deckOrigins();
     const pile = deckPlacements(this.deck, this.deckSize, geometry.center, geometry.cardWidth);
@@ -566,6 +645,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   protected measure(): Geometry {
+    if (this.arena) return this.measureArena();
     const { clientWidth: width, clientHeight: height } = this.board;
     const cardWidth = Math.round(Math.min(width * 0.19, height * 0.115, 96));
     const cardHeight = cardWidth * 1.4;
@@ -602,13 +682,45 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     };
   }
 
+  private measureArena(): Geometry {
+    const { clientWidth: width, clientHeight: height } = this.board;
+    const margin = width < 500 ? 8 : 16;
+    const wide = isArenaWide(width, height);
+    const top = this.arenaPlayers.offsetTop + this.arenaPlayers.offsetHeight + 8;
+    const promptHeight = Math.max(this.prompt.offsetHeight + 6, height <= 480 ? 48 : 84);
+    const minSurface = wide ? 92 : 128;
+    const maxHand = Math.max(height - top - promptHeight - minSurface, height * 0.14);
+    let cardWidth = Math.round(Math.min(width * 0.19, height * (wide ? 0.12 : 0.115), 100));
+    while (cardWidth > 12 && this.handHeight(width, cardWidth) + 10 > maxHand) cardWidth--;
+    const cardHeight = cardWidth * 1.4;
+    const handHeight = this.handHeight(width, cardWidth) + 10;
+    const arena = { x: margin, y: top, width: width - 2 * margin, height: Math.max(height - top - handHeight - promptHeight, 40) };
+    const center = { x: width / 2, y: top + arena.height / 2 };
+    const sides: Geometry['sides'] = [
+      { x: width / 2, y: height - cardHeight / 2 - 10 }, center, center, center,
+    ];
+    this.view.handCounts.forEach((_, seat) => {
+      const side = this.sideOf(seat);
+      if (side === 0) return;
+      const offset = (seat - this.view.seat + this.view.handCounts.length) % this.view.handCounts.length;
+      const player = this.arenaPlayers.children[offset] as HTMLElement | undefined;
+      if (player) sides[side] = { x: this.arenaPlayers.offsetLeft + player.offsetLeft + player.offsetWidth / 2,
+        y: top - 8 };
+    });
+    this.scene.setCardWidth(cardWidth);
+    this.board.style.setProperty('--hand-h', `${handHeight}px`);
+    this.setArenaRect(this.arenaSurface, arena);
+    return { width, height, cardWidth, cardHeight, center, sides, arena };
+  }
+
   /** A mão deste lugar embaixo, na forma escolhida; as outras, menores, em volta da mesa. */
   protected handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
     const { width, cardWidth, sides } = geometry;
     const side = this.sideOf(seat);
     const base = sides[side];
     const own = side === 0;
-    if (own && (this.handStyle !== 'rows' || this.rowsFor(count, width, cardWidth) > 1)) {
+    if (geometry.arena && !own) return () => ({ ...base, rotation: 0, scale: 0 });
+    if (own && (geometry.arena || this.handStyle !== 'rows' || this.rowsFor(count, width, cardWidth) > 1)) {
       return this.ownPose(geometry, count);
     }
     const vertical = side === 1 || side === 3;

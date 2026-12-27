@@ -17,6 +17,7 @@ import {
 } from '../games/buraco/rules';
 import { readSaved, writeSaved } from '../net/storage';
 import { BaseTable, handKey, type Geometry, type HandPose } from './baseTable';
+import { arenaBuraco, arenaBuracoPiles, arenaSlots, isArenaWide } from './arenaLayout';
 import { BuracoInspector, meldName } from './buracoInspector';
 import {
   cameraOver,
@@ -132,7 +133,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.turnButton('Girar a mesa para a esquerda', -1),
     this.turnButton('Girar a mesa para a direita', 1),
   );
-  private readonly outsideButton = h('button', { className: 'exit', type: 'button', onclick: () => this.toggleOutside() });
+  private readonly outsideButton = h('button', { className: 'exit table-camera', type: 'button', onclick: () => this.toggleOutside() });
   private readonly inspector = new BuracoInspector(() => ({
     view: this.view,
     hand: this.concealed ? [] : this.ownHand(),
@@ -530,10 +531,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   private toggleOutside(): void {
     this.outside = !this.outside;
-    this.outsideButton.ariaPressed = String(this.outside);
-    cancelAnimationFrame(this.spin);
-    this.angle = { yaw: 0, tilt: TILT.start };
-    this.facing = 0;
+    this.resetCamera();
     // Só entrar e sair desliza: ao girar, cada quadro já tem a posição certa.
     this.board.classList.add('moving');
     clearTimeout(this.moving);
@@ -544,6 +542,20 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       this.drawPrompt();
       void this.layout(500);
     }
+  }
+
+  protected override tableViewChanged(): void {
+    if (!this.outside) return;
+    this.outside = false;
+    this.resetCamera();
+    this.board.classList.remove('moving', 'turning');
+  }
+
+  private resetCamera(): void {
+    this.outsideButton.ariaPressed = String(this.outside);
+    cancelAnimationFrame(this.spin);
+    this.angle = { yaw: 0, tilt: TILT.start };
+    this.facing = 0;
   }
 
   // ---- Terceira pessoa ----
@@ -657,6 +669,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return this.isFino(seat) ? `De fino: ${this.name(seat)}` : this.name(seat);
   }
 
+  protected override plateNote(seat: Seat): string | null {
+    return this.arena && this.isFino(seat) ? 'De fino' : null;
+  }
+
+  protected override arenaTeam(seat: Seat): number {
+    return this.teamAt(seat);
+  }
+
   protected override drawTable(): void {
     super.drawTable();
     for (let seat = 0; seat < this.view.handCounts.length; seat++) {
@@ -682,9 +702,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       element.classList.toggle('active', turn !== null && sides.includes(this.sideOf(turn)));
       element.ariaLabel = `Jogos de ${this.teamName(team)}`;
       // Deitado, a posição e o nome de quem se senta ali já dizem tudo.
-      title.textContent = table.wide || (i > 0 && view.handCounts.length === 3)
-        ? ''
-        : i === 0 ? (pair ? 'Seu parceiro' : 'Seus jogos') : pair ? 'Adversários' : 'Adversário';
+      title.textContent = this.arena
+        ? i === 0 ? (pair ? 'Jogos da sua dupla' : 'Seus jogos') : this.teamName(team)
+        : table.wide || (i > 0 && view.handCounts.length === 3)
+          ? ''
+          : i === 0 ? (pair ? 'Seu parceiro' : 'Seus jogos') : pair ? 'Adversários' : 'Adversário';
       empty.hidden = view.melds[team]!.length > 0 || this.deck !== null || this.outside;
     });
   }
@@ -897,9 +919,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   protected override measure(): Geometry {
     const { clientWidth: width, clientHeight: height } = this.board;
-    const lying = isWide(width, height);
+    const lying = this.arena ? isArenaWide(width, height) : isWide(width, height);
     const low = height <= VERY_LOW;
-    const cardWidth = Math.round(Math.min(width * 0.19, height * (lying && low ? 0.13 : 0.115), 96));
+    const arenaGeometry = this.arena ? super.measure() : null;
+    const cardWidth = arenaGeometry?.cardWidth ?? Math.round(Math.min(width * 0.19, height * (lying && low ? 0.13 : 0.115), 96));
     const cardHeight = cardWidth * 1.4;
     this.scene.setCardWidth(cardWidth);
     this.held.setCardWidth(cardWidth);
@@ -915,19 +938,23 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const sizes = (team: Team) => view.melds[team]!.map(({ cards }) => cards.length);
     // Em pé, a altura muda com o que há na mesa: com três, o adversário da esquerda vem primeiro.
     const rivals = seats === 3 ? [this.teamOn(3), this.teamOn(1)] : [this.teams[1]!];
-    const table = (this.table = outside
+    const table = (this.table = arenaGeometry?.arena
+      ? { ...arenaBuraco(arenaGeometry.arena, cardWidth, seats, lying), wide: lying, strip: 22, rim: null, pills: {}, hands: {}, pilesGap: 0 }
+      : outside
       ? outsideLayout(plan, cardWidth, seats, this.facing)
       : tableLayout(
           { width, height, cardWidth, handHeight },
           { seats, ours: sizes(this.team), rivals: rivals.map(sizes), style: this.meldStyle },
         ));
-    this.piles = layPiles(table.piles, cardWidth, view.pile.length, view.mortoCount > 0, view.closedPile, table.pilesGap);
+    this.piles = arenaGeometry
+      ? arenaBuracoPiles(table.piles, cardWidth, view.pile.length, view.closedPile)
+      : layPiles(table.piles, cardWidth, view.pile.length, view.mortoCount > 0, view.closedPile, table.pilesGap);
 
     const { style, classList } = this.board;
     classList.toggle('settled', !first);
     classList.toggle('wide', lying);
     classList.toggle('outside', outside);
-    style.setProperty('--hand-h', `${handHeight}px`);
+    if (!arenaGeometry) style.setProperty('--hand-h', `${handHeight}px`);
     style.setProperty('--strip', `${table.strip}px`);
     style.setProperty('--teams', String(view.melds.length));
     this.aim();
@@ -959,7 +986,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     });
     const spot = (side: Side): Point => table.hands[side] ?? { x: width / 2, y: 0 };
     const { ours, piles } = table;
-    return {
+    return arenaGeometry ?? {
       width,
       height,
       cardWidth,
@@ -990,7 +1017,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   /** A mão deste lugar na forma escolhida; as outras, no lugar de cada um na mesa. */
   protected override handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
     const side = this.sideOf(seat);
-    return side === 0 ? this.ownPose(geometry, count) : this.closedPose(geometry, side, count);
+    if (side === 0) return this.ownPose(geometry, count);
+    return geometry.arena ? super.handPose(geometry, seat, count) : this.closedPose(geometry, side, count);
   }
 
   private closedPose({ cardWidth }: Geometry, side: Side, count: number): HandPose {
@@ -1068,7 +1096,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.meldButtons.slice(this.meldsShown).forEach((button) => button.remove());
     view.handCounts.forEach((count, seat) => {
       const side = this.sideOf(seat);
-      if (side > 0) this.tag(String(count), geometry.sides[side], 'count');
+      if (side > 0 && !geometry.arena) this.tag(String(count), geometry.sides[side], 'count');
       else if (this.outside) this.tag(this.port.seat === null ? this.name(seat) : 'Você', this.table!.hands[0]!, 'count');
     });
     this.lastKeys = placements.map((placement) => placement.key);
@@ -1190,11 +1218,17 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     if (!button.isConnected) this.meldLayer.append(button);
   }
 
-  private pilePlacements({ cardWidth }: Geometry): Placement[] {
+  private pilePlacements({ cardWidth, arena }: Geometry): Placement[] {
     const { view } = this;
     const active = this.myTurn && !this.concealed && !this.busy && view.phase === 'draw';
     const laid = this.piles!;
     const { scale, mortoScale, stock, mortos } = laid;
+    const slots = arena ? arenaSlots(this.table!.piles, 3) : null;
+    if (slots) this.drawArenaSlots([
+      { rect: slots[0]!, text: `Monte · ${view.stockCount}`, active: active && view.stockCount > 0 },
+      { rect: slots[1]!, text: `Mortos · ${view.mortos.filter((count) => count > 0).length}` },
+      { rect: slots[2]!, text: view.pile.length > 0 ? '' : 'Lixo · 0', active: active && view.canTakePile },
+    ]);
     const w = cardWidth * scale;
     const placements: Placement[] = [];
 
@@ -1210,7 +1244,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         ...(i === shown - 1 && active && { tap: STOCK_TAP, label: 'Comprar do monte' }),
       });
     }
-    if (shown > 0) this.tag(String(view.stockCount), stock, 'count', 20);
+    if (shown > 0 && !arena) this.tag(String(view.stockCount), stock, 'count', 20);
 
     let used = shown;
     view.mortos.forEach((count, morto) => {
@@ -1243,7 +1277,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       const all = h('button', { className: 'see-pile', type: 'button', onclick: () => this.inspector.open('pile') });
       all.append(h('span', {}, `Lixo ${view.pileCount}`));
       all.ariaLabel = `Ver o lixo inteiro, ${view.pileCount} cartas`;
-      Object.assign(all.style, { left: `${x + width}px`, top: `${y + height}px` });
+      Object.assign(all.style, slots
+        ? { left: `${x + width / 2}px`, top: `${slots[2]!.y + slots[2]!.height}px` }
+        : { left: `${x + width}px`, top: `${y + height}px` });
       this.tags.append(all);
     }
     return placements;

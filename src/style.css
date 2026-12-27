@@ -370,7 +370,18 @@ h1:focus { outline: none; }
 .score.players .active span { color: var(--ink); }
 .score.players b { font-size: 1rem; white-space: nowrap; }
 .exit { min-width: 48px; min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: transparent; }
+.table-view { flex: none; min-height: 44px; display: inline-flex; gap: 7px; align-items: center; justify-content: center; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--table-deep); font-size: 0.8125rem; font-weight: 700; }
+.table-view[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.table-view-icon { width: 17px; height: 12px; border: 1.5px solid currentColor; border-radius: 5px; }
+.table-view-icon::after { content: ''; display: block; width: 7px; height: 3px; margin: 6px auto 0; border-radius: 2px; background: currentColor; }
 .info { padding: 6px 12px; text-align: center; font-size: 0.8125rem; color: var(--muted); }
+
+@media (max-width: 540px) {
+  .board > header { gap: 6px; padding-inline: 8px; }
+  .table-view { width: 44px; flex-direction: column; gap: 3px; padding: 0; font-size: 0.625rem; }
+  .score.players { gap: 3px; }
+  .score.players .team { padding-left: 3px; }
+}
 
 .scene { position: absolute; inset: 0; }
 .card {
@@ -540,6 +551,7 @@ h1:focus { outline: none; }
 .buraco.wide header .exit { position: absolute; z-index: 5; top: 6px; right: 8px; min-width: 0; min-height: 44px; }
 /* Um botão em cada canto: os nomes dos adversários ficam com o mesmo espaço. */
 .buraco.wide > header .exit:not(.last) { right: auto; left: 8px; }
+.buraco.wide > header .table-view { position: absolute; z-index: 5; top: 6px; right: 60px; width: 44px; flex-direction: column; gap: 3px; padding: 0; font-size: 0.625rem; }
 .buraco.wide .score { position: absolute; z-index: 1; left: 14px; bottom: calc(var(--hand-h) + 4px); width: calc(var(--teams) * 104px); gap: 8px; }
 .buraco.wide .prompt { left: calc(var(--teams) * 104px + 24px); right: 12px; min-height: 40px; padding: 0 0 4px; grid-auto-flow: column; justify-content: end; align-items: center; gap: 14px; text-align: right; }
 .buraco.wide .controls { width: auto; }
@@ -547,6 +559,98 @@ h1:focus { outline: none; }
   .buraco.wide .prompt { font-size: 0.8125rem; line-height: 1.2; }
   .buraco.wide .controls { gap: 6px; }
   .buraco.wide .controls button { min-height: 38px; padding-inline: 10px; }
+}
+
+/* Arena */
+.arena-players, .arena-surface, .arena-slots { display: none; }
+.arena {
+  --arena-gold: #f2c575;
+  --arena-line: #365950;
+  background: #0d201e;
+}
+.arena > header, .buraco.arena.wide > header {
+  position: relative;
+  z-index: 4;
+  height: 54px;
+  padding: 4px max(8px, 2vw);
+  border-bottom: 1px solid var(--arena-line);
+  background: #102422;
+}
+.buraco.arena.wide > header :is(.exit, .table-view) { position: static; }
+.buraco.arena.wide .score { position: static; width: auto; gap: 8px; }
+.arena.buraco > header .table-camera, .arena .plate { display: none; }
+.arena > .info { padding: 2px 10px 0; font-size: 0.72rem; }
+.arena .arena-players {
+  position: relative;
+  z-index: 3;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-width: 940px;
+  margin: 7px auto 0;
+  padding: 0 max(8px, 2vw);
+  list-style: none;
+}
+.arena-players li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: 4px;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--arena-line);
+  border-inline-start: 3px solid var(--team, #6c9b8d);
+  border-radius: 8px;
+  background: #172f2b;
+}
+.arena-players li[aria-current='true'] { border-color: var(--arena-gold); background: #393321; }
+.arena-players :is(strong, small) { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arena-players strong { font-size: 0.8rem; }
+.arena-players small { grid-row: 2; min-height: 1em; color: #b2c7c0; font-size: 0.65rem; line-height: 1.1; }
+.arena-players [aria-current='true'] small { color: var(--arena-gold); }
+.arena-count { grid-column: 2; grid-row: 1 / 3; min-width: 18px; padding: 3px 2px; border: 1px solid #78938a; border-radius: 4px; color: var(--ink); font-size: 0.65rem; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.arena :is(.arena-surface, .arena-slots) { position: absolute; display: block; pointer-events: none; }
+.arena.arena-deck :is(.arena-slots, .zone, .over) { visibility: hidden; }
+.arena-surface { border: 1px solid #427667; border-radius: clamp(12px, 3vw, 30px); background: radial-gradient(ellipse at 50% 42%, #27604f, #173e34 82%); box-shadow: inset 0 0 36px #0e2a23; }
+.arena-slots { inset: 0; }
+.arena-slot { position: absolute; border: 1px dashed #759c8b; border-radius: 11px; background: rgb(10 32 26 / 0.42); }
+.arena-slot.available { border: 1px solid var(--arena-gold); background: rgb(110 85 28 / 0.25); }
+.arena-slot span { position: absolute; inset: auto 3px 1px; overflow: hidden; color: #dfebe6; font-size: 0.68rem; line-height: 16px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.arena-slot.available span { color: var(--arena-gold); }
+.arena :is(.scene, .world) { z-index: 1; }
+.arena:not(.buraco) .scene { pointer-events: none; }
+.arena:not(.buraco) .scene .card { pointer-events: auto; }
+.arena .zone { border: 1px solid color-mix(in srgb, var(--team) 55%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--team) 10%, #13382e); }
+.arena.settled .zone { transition: none; }
+.arena .zone.active { background: color-mix(in srgb, var(--team) 18%, #13382e); }
+.arena .zone b, .arena.buraco:not(.wide) .zone:not(:first-child) b { top: 0; left: 8px; right: 8px; overflow: hidden; color: color-mix(in srgb, var(--team) 62%, white); font-size: 0.73rem; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.arena .zone p { font-size: 0.72rem; }
+.arena .see-pile { min-height: 22px; margin: 0; padding: 2px 10px; translate: -50% -100%; }
+.arena .tags .see-pile span { color: #dfebe6; border-color: #648d7e; background: #142f29; font-size: 0.65rem; }
+.arena::after { content: ''; position: absolute; inset: auto 0 0; height: var(--hand-h); border-top: 1px solid var(--arena-line); border-radius: 16px 16px 0 0; background: linear-gradient(#172e29, #0e211e); pointer-events: none; }
+.arena .prompt, .arena.buraco.wide .prompt { z-index: 2; left: 0; right: 0; justify-content: center; text-align: center; }
+.arena .prompt p { font-size: 0.9rem; }
+.arena .controls:empty, .arena .prompt p:empty { display: none; }
+.arena.your-turn .prompt p { color: var(--arena-gold); }
+.arena .controls { flex-wrap: wrap; gap: 5px; }
+.arena .controls button { min-height: 40px; padding-inline: 10px; font-size: 0.85rem; }
+@media (max-width: 480px) {
+  .arena-players { gap: 4px; }
+  .arena-players li { padding-inline: 3px; }
+  .arena-players strong { font-size: 0.72rem; }
+}
+@media (max-height: 480px) {
+  .arena > header, .buraco.arena.wide > header { height: 48px; padding-block: 2px; }
+  .arena > .info { position: absolute; bottom: 2px; left: 2px; z-index: 2; pointer-events: none; }
+  .arena .prompt, .arena.buraco.wide .prompt { grid-auto-flow: row; gap: 2px; }
+  .arena .prompt:has(.controls:not(:empty)), .arena.buraco.wide .prompt:has(.controls:not(:empty)) { grid-auto-flow: column; gap: 10px; }
+  .arena .prompt p { font-size: 0.8rem; }
+  .arena .controls button { min-height: 38px; }
+}
+@media (max-height: 480px) and (max-width: 519px) {
+  .arena .prompt:has(.controls:not(:empty)) { grid-auto-flow: row; gap: 2px; }
 }
 
 /* Em terceira pessoa: um tampo só, inclinado, que gira com o dedo. A mão fica fora dele, de frente. */

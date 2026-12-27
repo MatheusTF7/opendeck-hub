@@ -8,6 +8,7 @@ import type {
   BatidinhaView,
   RoundResult,
 } from '../games/batidinha/rules';
+import { arenaSlots, slotCenter } from './arenaLayout';
 import { BaseTable, handKey, type Geometry } from './baseTable';
 import type { Rect } from './buracoLayout';
 import { preloadArt } from './cardArt';
@@ -128,8 +129,10 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     return true;
   }
 
-  protected override dropArea({ center, cardWidth, cardHeight }: Geometry): Rect | null {
+  protected override dropArea(geometry: Geometry): Rect | null {
     if (!this.myTurn || this.view.phase !== 'discard') return null;
+    const { center, cardWidth, cardHeight, arena } = geometry;
+    if (arena) return this.pileSlots(arena, cardWidth, false)[1]!;
     const [width, height] = [cardWidth * 1.2, cardHeight * 1.15];
     return { x: center.x + cardWidth * 0.62 - width / 2, y: center.y - height / 2, width, height };
   }
@@ -314,13 +317,31 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
 
   // ---- Posições ----
 
+  private pileSlots(arena: Rect, cardWidth: number, showsMelds: boolean): Rect[] {
+    const width = Math.min(arena.width - 16, cardWidth * 4.5);
+    const height = Math.min(cardWidth * (showsMelds ? 1 : 1.65) + 22, arena.height - 8);
+    return arenaSlots({
+      x: arena.x + (arena.width - width) / 2,
+      y: arena.y + (showsMelds ? 4 : (arena.height - height) / 2),
+      width,
+      height,
+    }, 2);
+  }
+
   protected place(geometry: Geometry): Placement[] {
-    const { center, cardWidth, cardHeight } = geometry;
+    const { center, cardWidth, cardHeight, arena } = geometry;
     const { view, drawn } = this;
     const active = this.myTurn && !this.concealed && !this.busy;
     const showsMelds = this.isRoundOver && view.last !== null;
+    const slots = arena ? this.pileSlots(arena, cardWidth, showsMelds) : null;
+    const pileScale = Math.min(showsMelds ? 0.6 : 1, slots ? (slots[0]!.height - 25) / cardHeight : 1);
     const pileY = showsMelds ? center.y - cardHeight * 0.55 : center.y;
-    const pileScale = showsMelds ? 0.6 : 1;
+    const stock = slots ? slotCenter(slots[0]!) : { x: center.x - cardWidth * 0.62 * pileScale, y: pileY };
+    const discard = slots ? slotCenter(slots[1]!) : { x: center.x + cardWidth * 0.62 * pileScale, y: pileY };
+    if (slots) this.drawArenaSlots([
+      { rect: slots[0]!, text: `Monte · ${view.stockCount}`, active: active && view.phase === 'draw' },
+      { rect: slots[1]!, text: `Lixo · ${view.discards.length}`, active: active && (view.canTakeDiscard || this.selected !== null) },
+    ]);
     const placements: Placement[] = [];
 
     const shown = Math.min(view.stockCount, STOCK_SHOWN);
@@ -330,8 +351,8 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
         key: stockKey(view.stockCount - shown + i),
         from: deckKey(i),
         card: null,
-        x: center.x - cardWidth * 0.62 * pileScale,
-        y: pileY - i * 0.5,
+        x: stock.x,
+        y: stock.y - i * 0.5,
         scale: pileScale,
         ...(top && active && view.phase === 'draw' && { tap: STOCK_TAP, label: 'Comprar do monte' }),
       });
@@ -342,8 +363,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
         key: card,
         from: this.source === null ? undefined : handKey(this.source, view.handCounts[this.source]!),
         card,
-        x: center.x + cardWidth * 0.62 * pileScale,
-        y: pileY,
+        ...discard,
         // Cada carta mantém a própria inclinação enquanto está na pilha.
         rotation: ((card.charCodeAt(0) * 7 + card.charCodeAt(1)) % 13) - 6,
         scale: pileScale,

@@ -8,6 +8,7 @@ import {
   type TresseteEvent,
   type TresseteView,
 } from '../games/tressete/rules';
+import { arenaSlots, slotCenter } from './arenaLayout';
 import { BaseTable, handKey, type Geometry } from './baseTable';
 import { preloadArt } from './cardArt';
 import { h } from './dom';
@@ -144,13 +145,17 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     return this.seats === 2 ? this.name(team) : `${this.name(team)} e ${this.name(team + 2)}`;
   }
 
+  protected override arenaTeam(seat: Seat): number {
+    return teamOf(seat);
+  }
+
   protected drawScore(): void {
     const { view } = this;
     this.scoreBar.replaceChildren(
       ...([0, 1] as const).map((team) =>
         h(
           'div',
-          { className: 'team' },
+          { className: `team team-${team}` },
           h('span', {}, this.teamName(team)),
           h('b', {}, String(view.score[team])),
           h('small', {}, `${view.tricksWon[team]} ${view.tricksWon[team] === 1 ? 'vaza' : 'vazas'}`),
@@ -235,7 +240,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
   // ---- Posições ----
 
   protected place(geometry: Geometry): Placement[] {
-    const { center, cardWidth, cardHeight } = geometry;
+    const { center, cardWidth, cardHeight, arena } = geometry;
     const placements = [
       ...this.wonPlacements(geometry),
       ...this.hands(geometry, {
@@ -248,18 +253,27 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
       { x: 0, y: -cardHeight * 0.42 },
       { x: -cardWidth * 0.7, y: 0 },
     ];
+    const width = arena ? Math.min(arena.width - 16, cardWidth * this.seats * 1.35) : 0;
+    const height = arena ? Math.min(arena.height - 8, cardHeight * 1.12 + 22) : 0;
+    const slots = arena ? arenaSlots({ x: center.x - width / 2, y: center.y - height / 2, width, height }, this.seats) : null;
+    if (slots) this.drawArenaSlots(slots.map((rect, offset) => {
+      const seat = (this.view.seat + offset) % this.seats;
+      return { rect, text: this.port.seat === seat ? 'Você' : this.name(seat), active: seat === this.trickWinner };
+    }));
     this.trick.forEach(({ seat, card }, i) => {
       const side = this.sideOf(seat);
       const at = this.gathering ? { x: i * 2, y: i * -2 } : spread[side]!;
+      const slot = slots?.[(seat - this.view.seat + this.seats) % this.seats];
+      const point = slot && !this.gathering ? slotCenter(slot) : { x: center.x + at.x, y: center.y + at.y };
+      const scale = slot ? Math.min(0.95, (slot.width - 10) / cardWidth, (height - 26) / cardHeight) : 1;
       placements.push({
         key: card,
         // A carta sai da ponta da mão fechada de quem jogou.
         from: handKey(seat, this.view.handCounts[seat]!),
         card,
-        x: center.x + at.x,
-        y: center.y + at.y,
-        rotation: [2, -5, -3, 4][side]!,
-        scale: seat === this.trickWinner ? 1.14 : 1,
+        ...point,
+        rotation: slot ? 0 : [2, -5, -3, 4][side]!,
+        scale: scale * (seat === this.trickWinner && !slot ? 1.14 : 1),
       });
     });
     return placements;
@@ -269,14 +283,14 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
    * Vazas ganhas, em dois montes: ao lado de quem está em frente e abaixo do lugar à direita.
    * O de quem joga fica junto do parceiro, que em mesa de 2 não existe: aí é o da direita.
    */
-  private wonPlacements({ sides, cardWidth, cardHeight }: Geometry): Placement[] {
+  private wonPlacements({ sides, cardWidth, cardHeight, arena }: Geometry): Placement[] {
     const piles: Point[] = [
       { x: sides[2].x - cardWidth * 1.5, y: sides[2].y + cardHeight * 0.05 },
       { x: sides[1].x - cardWidth * 0.14, y: sides[1].y + cardWidth * 1.45 },
     ];
     return ([0, 1] as const).flatMap((team) => {
       const across = (teamOf(this.view.seat) === team) === (this.seats === 4);
-      const pile = piles[across ? 0 : 1]!;
+      const pile = arena ? { x: arena.x + arena.width * (team === 0 ? 0.25 : 0.75), y: arena.y } : piles[across ? 0 : 1]!;
       const count = this.won[team] * this.seats;
       return Array.from({ length: count }, (_, i): Placement => ({
         key: wonKey(team, i),
@@ -286,7 +300,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
         x: pile.x,
         y: pile.y - i * 0.3,
         rotation: Math.floor(i / this.seats) % 2 ? 9 : -5,
-        scale: 0.5,
+        scale: arena ? 0 : 0.5,
       }));
     });
   }
