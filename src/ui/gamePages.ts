@@ -14,6 +14,7 @@ interface GameOptions {
   onBack(): void;
   onRules(): void;
   onLocal(): void;
+  onCpu(): void;
   /** Rejeita com uma mensagem para o jogador. */
   onRoom(choice: GameChoice): Promise<void> | void;
   /** Este aparelho hospeda a sala, em vez de só entrar na do PC. */
@@ -21,7 +22,7 @@ interface GameOptions {
 }
 
 /** A página de um jogo: quantos jogam, as regras e onde jogar. */
-export function gamePage(gameId: string, { onBack, onRules, onLocal, onRoom, canHost }: GameOptions): Page {
+export function gamePage(gameId: string, { onBack, onRules, onLocal, onCpu, onRoom, canHost }: GameOptions): Page {
   const game = findGame(gameId)!;
   const cover = coverOf(gameId);
   const choice = loadChoice(gameId);
@@ -52,6 +53,7 @@ export function gamePage(gameId: string, { onBack, onRules, onLocal, onRoom, can
     { className: 'screen game' },
     h('div', { className: 'hero' }, backButton(onBack, 'Voltar aos jogos'), fan(cover), h('h1', {}, game.name)),
     h('p', { className: 'about' }, cover.about),
+    linkCard('Jogar com a CPU', game.partners ? 'Contra a CPU ou em dupla com ela' : 'Contra jogadores controlados pela CPU', onCpu),
     ...seatsField(choice, () => {
       save();
       showRules();
@@ -80,6 +82,58 @@ const defaultName = (seat: number) => `Jogador ${seat + 1}`;
 /** Os nomes da última vez, enquanto a página estiver aberta. */
 const typed: string[] = [];
 
+function localSkipDealField(): HTMLElement {
+  const { field, input } = skipDealField(setAlwaysSkipDeal);
+  input.checked = alwaysSkipsDeal();
+  input.setAttribute('role', 'switch');
+  field.className = 'switch';
+  return field;
+}
+
+export function cpuPage(
+  gameId: string,
+  onBack: () => void,
+  onRules: () => void,
+  onStart: (session: Session, choice: GameChoice) => void,
+): Page {
+  const game = findGame(gameId)!;
+  const choice = loadChoice(gameId);
+  const name = h('input', {
+    type: 'text', name: 'player', placeholder: 'Você', maxLength: 12, autocomplete: 'off', value: typed[0] ?? savedName(),
+  });
+  name.oninput = () => (typed[0] = name.value);
+  const summary = h('p', { className: 'about' });
+  const rules = h('div', { className: 'fields' });
+  const update = () => {
+    const rivals = choice.seats - 1;
+    summary.textContent = inPairs(game, choice.seats)
+      ? 'Você e uma CPU contra duas CPUs.'
+      : `Você contra ${rivals === 1 ? 'uma CPU' : `${rivals} CPUs`}.`;
+    rules.replaceChildren(linkCard('Regras da mesa', describeRules(choice), onRules));
+  };
+  update();
+
+  const form = h(
+    'form',
+    {},
+    h('fieldset', { className: 'names' }, h('legend', {}, 'Jogador'), h('label', {}, 'Seu nome', name)),
+    ...seatsField(choice, () => {
+      saveChoice(choice);
+      update();
+    }, true),
+    summary,
+    rules,
+    h('div', { className: 'switches' }, localSkipDealField()),
+    h('footer', {}, h('button', { className: 'action main', type: 'submit' }, 'Começar')),
+  );
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const names = [name.value.trim() || 'Você', ...Array.from({ length: choice.seats - 1 }, (_, i) => `CPU ${i + 1}`)];
+    onStart(newSession(choice, names, false, { humanSeat: 0 }), choice);
+  });
+  return { element: screen('local', `${game.name} com a CPU`, onBack, form) };
+}
+
 /** Um aparelho só, que passa de mão em mão: quem senta em cada lugar. */
 export function localPage(gameId: string, onBack: () => void, onStart: (session: Session, choice: GameChoice) => void): Page {
   const choice = loadChoice(gameId);
@@ -87,10 +141,6 @@ export function localPage(gameId: string, onBack: () => void, onStart: (session:
   typed[0] ??= savedName();
   const hide = h('input', { type: 'checkbox', name: 'hide', checked: true });
   hide.setAttribute('role', 'switch');
-  const skip = skipDealField(setAlwaysSkipDeal);
-  skip.input.checked = alwaysSkipsDeal();
-  skip.input.setAttribute('role', 'switch');
-  skip.field.className = 'switch';
 
   const nameField = (seat: number) => {
     const input = h('input', {
@@ -112,7 +162,7 @@ export function localPage(gameId: string, onBack: () => void, onStart: (session:
       'div',
       { className: 'switches' },
       h('label', { className: 'switch' }, 'Esconder as cartas ao passar o aparelho', hide),
-      skip.field,
+      localSkipDealField(),
     ),
     h('footer', {}, h('button', { className: 'action main', type: 'submit' }, 'Começar')),
   );

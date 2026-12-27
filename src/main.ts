@@ -10,7 +10,7 @@ import { socketPipe, type OpenPipe } from './net/pipe';
 import { PLAY_PATH } from './net/protocol';
 import { guestPipe, HAS_SIGNAL } from './net/rtc';
 import { ownCode, WebHost } from './net/webHost';
-import { gamePage, localPage, rulesPage } from './ui/gamePages';
+import { cpuPage, gamePage, localPage, rulesPage } from './ui/gamePages';
 import type { GameChoice } from './ui/choices';
 import { showDraw } from './ui/drawNotice';
 import { homePage } from './ui/home';
@@ -45,12 +45,15 @@ function draw(screen: Screen): Page {
         onBack: goBack,
         onRules: () => navigation.go({ at: 'rules', game: screen.game }),
         onLocal: () => navigation.go({ at: 'local', game: screen.game }),
+        onCpu: () => navigation.go({ at: 'cpu', game: screen.game }),
         onRoom: createRoom,
       });
     case 'rules':
       return rulesPage(screen.game, goBack);
     case 'local':
       return localPage(screen.game, goBack, startLocal);
+    case 'cpu':
+      return cpuPage(screen.game, goBack, () => navigation.go({ at: 'rules', game: screen.game }), startLocal);
     case 'scenarios':
       return scenariosPage(goBack, startScenario);
     case 'join':
@@ -67,7 +70,11 @@ function home(): Page {
   const room = canHost ? savedRoomMatch() : null;
   return homePage({
     unfinished: [
-      ...(local ? [{ match: local.match, where: 'neste aparelho', onResume: () => showTable(local) }] : []),
+      ...(local ? [{
+        match: local.match,
+        where: local.humanSeat === undefined ? 'neste aparelho' : 'com a CPU',
+        onResume: () => showTable(local),
+      }] : []),
       ...(room ? [{ match: room, where: 'na sua sala', onResume: () => void openRoom() }] : []),
     ],
     canInstall: isSite,

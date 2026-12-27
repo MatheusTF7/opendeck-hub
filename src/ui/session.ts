@@ -1,16 +1,20 @@
 import { checkSettings, Match, type AnyMatch } from '../core/match';
 import { seatPlayers } from '../core/draw';
 import { randomSeed } from '../core/rng';
+import type { Seat } from '../core/table';
 import { findGame, restoreMatch } from '../games';
+import { playCpu } from '../games/cpu';
 import { readSaved, writeSaved } from '../net/storage';
 import type { GameChoice } from './choices';
 import type { AnyPort } from './table';
 
-/** Partida local: todos jogam no mesmo aparelho. */
+/** Partida local, com CPU ou passando o aparelho de mão em mão. */
 export interface Session {
   names: string[];
   /** Esconde a mão entre um jogador e outro. */
   hideHands: boolean;
+  /** Com CPU, é o único lugar controlado por uma pessoa. */
+  humanSeat?: Seat;
   match: AnyMatch;
 }
 
@@ -20,17 +24,24 @@ export function newSession(
   { game: id, seats, settings }: GameChoice,
   names: string[],
   hideHands: boolean,
+  { humanSeat }: { humanSeat?: Seat } = {},
 ): Session {
   const game = findGame(id)!;
   const config = game.configure(seats, checkSettings(game, settings));
-  return { names: seatPlayers(names, settings), hideHands, match: Match.create(game, config, randomSeed()) };
+  const players = seatPlayers(names.map((name, seat) => ({ name, human: seat === humanSeat })), settings);
+  return {
+    names: players.map(({ name }) => name),
+    hideHands,
+    ...(humanSeat !== undefined && { humanSeat: players.findIndex(({ human }) => human) }),
+    match: Match.create(game, config, randomSeed()),
+  };
 }
 
-function saveSession({ names, hideHands, match }: Session): void {
+function saveSession({ match, ...players }: Session): void {
   try {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ names, hideHands, match: match.serialize() }),
+      JSON.stringify({ ...players, match: match.serialize() }),
     );
   } catch {
     // Sem armazenamento (modo privado, cota cheia) a partida segue, só não é retomável.
@@ -43,11 +54,21 @@ export const alwaysSkipsDeal = () => readSaved(SKIP_KEY) === '1';
 export const setAlwaysSkipDeal = (on: boolean) => writeSaved(SKIP_KEY, on ? '1' : '0');
 
 export function localPort(session: Session, onExit: () => void, { temporary = false } = {}): AnyPort {
-  const { names, hideHands, match } = session;
+  const { names, hideHands, humanSeat, match } = session;
   if (!temporary) saveSession(session);
   let always = temporary || alwaysSkipsDeal();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancelCpu = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const saveProgress = () => {
+    if (temporary) return;
+    if (match.isOver) clearSession();
+    else saveSession(session);
+  };
   return {
-    seat: null,
+    seat: humanSeat ?? null,
     names,
     hideHands,
     finishLabel: temporary ? 'Voltar aos cenários' : 'Voltar ao início',
@@ -65,11 +86,23 @@ export function localPort(session: Session, onExit: () => void, { temporary = fa
     viewFor: (seat) => match.viewFor(seat),
     subscribe: (seat, listener) => match.subscribe(seat, listener),
     send(seat, action) {
+      const pending = timer;
       match.dispatch(seat, action);
-      if (temporary) return;
-      if (match.isOver) clearSession();
-      else saveSession(session);
+      // Uma ação sem animação já pode ter agendado a próxima CPU durante o dispatch.
+      if (timer === pending) cancelCpu();
+      saveProgress();
     },
+    ...(humanSeat !== undefined && {
+      ready(next: Seat | null) {
+        cancelCpu();
+        if (next === null || next === humanSeat) return;
+        timer = setTimeout(() => {
+          timer = undefined;
+          if (playCpu(match, next)) saveProgress();
+        }, 350);
+      },
+      close: cancelCpu,
+    }),
     onExit,
     onFinish: onExit,
   };
@@ -79,8 +112,12 @@ export function loadSession(): Session | null {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (!saved) return null;
-    const { names, hideHands, match } = JSON.parse(saved);
-    return { names, hideHands, match: restoreMatch(match) };
+    const { names, hideHands, humanSeat, match: serialized } = JSON.parse(saved);
+    const match = restoreMatch(serialized);
+    if (humanSeat !== undefined && (!Number.isInteger(humanSeat) || humanSeat < 0 || humanSeat >= match.seatCount)) {
+      throw new Error('Lugar do jogador inválido');
+    }
+    return { names, hideHands, match, ...(humanSeat !== undefined && { humanSeat }) };
   } catch {
     clearSession();
     return null;

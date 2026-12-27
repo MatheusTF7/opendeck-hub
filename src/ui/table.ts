@@ -24,6 +24,10 @@ export interface TablePort<Event, View, Action> {
   subscribe(seat: Seat, listener: (update: SeatUpdate<Event, View>) => void): () => void;
   /** Lança RuleError se já for possível saber que a ação não vale. */
   send(seat: Seat, action: Action): void;
+  /** A mesa terminou de animar e pode receber a próxima jogada. */
+  ready?(next: Seat | null): void;
+  /** A mesa foi fechada. */
+  close?(): void;
   /** O jogador tocou em "Sair". */
   onExit(): void;
   /** O jogador fechou o resultado final. */

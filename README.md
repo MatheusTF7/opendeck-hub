@@ -63,6 +63,10 @@ O site é um PWA: instalado, abre em tela própria, pelo ícone, e funciona sem 
 
 Com internet, a página vem sempre da rede, e a versão nova chega sem reinstalar. O service worker é `pwa/sw.js`; `pwa/plugin.ts` inclui nele a lista de arquivos do build. Os ícones ficam em `public/` e são desenhados por `pwa/icons.mjs`.
 
+## Jogar com a CPU
+
+Na página de um jogo, toque em **Jogar com a CPU**. Dá para jogar contra a CPU nos três jogos ou ter uma CPU como parceira no tressete e no buraco. A partida roda no próprio aparelho e pode ser retomada pela tela inicial.
+
 ## Jogar pelo site
 
 Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.

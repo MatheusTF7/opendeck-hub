@@ -576,11 +576,11 @@ h1:focus { outline: none; }
 
 /* Reduzida: só o valor e o naipe, ocupando a carta inteira. As medidas estão em MINI (buracoLayout.ts). */
 .card[data-mini='strip'] { height: calc(var(--card-w) * 0.62); }
-.card[data-mini] .art { display: none; }
-.card[data-mini] .side { border-radius: calc(var(--card-w) * 0.12); }
-.card[data-mini] .index { inset: 0; width: auto; place-content: center; place-items: center; line-height: 0.84; }
-.card[data-mini] .index b { font-size: calc(var(--card-w) * 0.76); letter-spacing: -0.08em; }
-.card[data-mini] .index i { font-size: calc(var(--card-w) * 0.72); }
+.card[data-mini] .art, .buraco[data-reduced-hand] .front .art { display: none; }
+.card[data-mini] .side, .buraco[data-reduced-hand] .face .side { border-radius: calc(var(--card-w) * 0.12); }
+.card[data-mini] .index, .buraco[data-reduced-hand] .face .index { inset: 0; width: auto; place-content: center; place-items: center; line-height: 0.84; }
+.card[data-mini] .index b, .buraco[data-reduced-hand] .face .index b { font-size: calc(var(--card-w) * 0.76); letter-spacing: -0.08em; }
+.card[data-mini] .index i, .buraco[data-reduced-hand] .face .index i { font-size: calc(var(--card-w) * 0.72); }
 .card[data-mini='strip'] .index { grid-auto-flow: column; column-gap: calc(var(--card-w) * 0.04); line-height: 1; }
 .card[data-mini='strip'] .index b, .card[data-mini='strip'] .index i { font-size: calc(var(--card-w) * 0.5); }
 /* Na mão, o valor e o naipe ficam no canto que as cartas vizinhas deixam à vista. */
@@ -816,7 +816,7 @@ h1:focus { outline: none; }
 .wild .front { background: #ffe3a6; }
 .faces figcaption { margin-top: 4px; font-size: 0.75rem; line-height: 1.2; text-align: center; color: var(--accent); }
 .meld-preview { position: absolute; z-index: 220; top: 50%; left: 50%; translate: -50% -50%; width: max-content; max-width: calc(100% - 24px); padding: 8px 10px 10px; border: 1px solid var(--accent); border-radius: 12px; background: var(--table-deep); box-shadow: 0 6px 24px rgb(0 0 0 / 0.5); text-align: center; pointer-events: none; }
-.meld-preview b { display: block; margin-bottom: 6px; color: var(--accent); font-size: 0.8125rem; }
+.meld-preview > b { display: block; margin-bottom: 6px; color: var(--accent); font-size: 0.8125rem; }
 .meld-preview .faces { --card-w: min(62px, 16vw, 13dvh, calc((100vw - 44px) / var(--preview-count) - 4px)); justify-content: center; gap: 4px; }
 .buraco-announcement { position: absolute; z-index: 221; top: 50%; translate: -50% -50%; max-width: calc(100% - 24px); padding: 12px 20px; text-align: center; overflow-wrap: anywhere; font-size: clamp(1.125rem, 3vw, 1.5rem); font-weight: 750; box-shadow: 0 6px 24px rgb(0 0 0 / 0.45); pointer-events: none; }
 .inspect nav { display: grid; gap: 12px; margin-top: 14px; }

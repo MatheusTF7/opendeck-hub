@@ -79,15 +79,18 @@ export function gameField(choice: GameChoice, onChange: () => void): HTMLElement
   });
 }
 
-export function seatsField(choice: GameChoice, onChange: () => void): HTMLElement[] {
-  const { seatOptions, partners } = findGame(choice.game)!;
+export function seatsField(choice: GameChoice, onChange: () => void, cpu = false): HTMLElement[] {
+  const game = findGame(choice.game)!;
+  const { seatOptions, partners } = game;
   if (seatOptions.length < 2) return [];
-  const options = seatOptions.map((value) => ({
-    value,
-    label: !partners ? String(value) : value === 4 ? '4 em duplas' : `${value} jogadores`,
-  }));
+  const label = (seats: number) => {
+    if (inPairs(game, seats)) return cpu ? 'Em dupla' : '4 em duplas';
+    if (cpu) return seats === 2 ? 'Contra 1 CPU' : `Contra ${seats - 1} CPUs`;
+    return partners ? `${seats} jogadores` : String(seats);
+  };
+  const options = seatOptions.map((value) => ({ value, label: label(value) }));
   return [
-    segments(partners ? 'Quem joga' : 'Jogadores', options, choice.seats, (seats) => {
+    segments(cpu ? 'Modo de jogo' : partners ? 'Quem joga' : 'Jogadores', options, choice.seats, (seats) => {
       choice.seats = seats;
       onChange();
     }),

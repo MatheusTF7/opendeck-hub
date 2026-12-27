@@ -74,7 +74,7 @@ interface HandOptions {
 
 /**
  * O que é igual em qualquer mesa: placar, nomes, avisos, fila de animações, monte e mãos.
- * Em rede, a visão é sempre a do lugar deste aparelho; com um aparelho só, ela gira para
+ * Em rede ou contra a CPU, a visão é a do lugar deste aparelho; ao passar o aparelho, ela gira para
  * quem tem a vez. Quem herda chama `start()` no fim do próprio construtor.
  */
 export abstract class BaseTable<Event, View extends CardView, Action> implements GameTable {
@@ -244,6 +244,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   close(): void {
     this.closed = true;
+    this.port.close?.();
     this.unsubscribe();
     this.error.dismiss();
     this.resize.disconnect();
@@ -340,9 +341,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     if (this.closed) return;
     this.busy = false;
     const next = this.waitingFor(this.view);
-    // Um aparelho só: a mesa gira para quem tem a vez.
+    // Ao passar o aparelho, a mesa gira para quem tem a vez.
     if (this.port.seat === null && next !== null && next !== this.view.seat) this.join(next);
     this.refresh();
+    this.port.ready?.(next);
   }
 
   protected refresh(): void {
