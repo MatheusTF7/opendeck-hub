@@ -51,7 +51,8 @@ test.each(screens)('%s: a vista 2D cresce sem reduzir nem trocar o formato dos j
       .toEqual(previous.melds.map(({ x, step }) => ({ x, step })));
     const width = size.cardWidth * packed.scale;
     const height = width * packed.ratio;
-    packed.melds.forEach(({ x, y, step, perLine = many[i]! }, i) => {
+    packed.melds.forEach(({ x, y, step, ...meld }, i) => {
+      const perLine = meld.perLine ?? many[i]!;
       const length = (perLine - 1) * step;
       expectInside(grown.ours.melds, {
         x: x - width / 2, y: y - height / 2,
