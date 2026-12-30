@@ -8,18 +8,20 @@ import type {
   BatidinhaView,
   RoundResult,
 } from '../games/batidinha/rules';
-import { arenaSlots, slotCenter } from './arenaLayout';
+import { SLOT_LABEL, slotCenter } from './arenaLayout';
 import { BaseTable, handKey, type Geometry } from './baseTable';
-import type { Rect } from './buracoLayout';
 import { preloadArt } from './cardArt';
 import { deckKey } from './deck';
 import { h } from './dom';
 import { cardText, type Placement } from './scene';
 import type { TablePort } from './table';
+import type { Rect } from './tableFrame';
 
 const STOCK_TAP = 'stock';
 /** O monte tem até 104 cartas, mas só estas são desenhadas. */
 const STOCK_SHOWN = 14;
+/** As cartas da mesa crescem até isto em relação às da mão, quando sobra espaço. */
+const LARGEST = 1.5;
 const stockKey = (index: number) => `stock-${index}`;
 
 export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, BatidinhaAction> {
@@ -137,10 +139,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
 
   protected override dropArea(geometry: Geometry): Rect | null {
     if (!this.myTurn || this.view.phase !== 'discard') return null;
-    const { center, cardWidth, cardHeight, arena } = geometry;
-    if (arena) return this.pileSlots(arena, cardWidth, false)[1]!;
-    const [width, height] = [cardWidth * 1.2, cardHeight * 1.15];
-    return { x: center.x + cardWidth * 0.62 - width / 2, y: center.y - height / 2, width, height };
+    return this.piles(geometry).discard;
   }
 
   protected override drop(card: Card): void {
@@ -323,30 +322,43 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
 
   // ---- Posições ----
 
-  private pileSlots(arena: Rect, cardWidth: number, showsMelds: boolean): Rect[] {
-    const width = Math.min(arena.width - 16, cardWidth * 4.5);
-    const height = Math.min(cardWidth * (showsMelds ? 1 : 1.65) + 22, arena.height - 8);
-    return arenaSlots({
-      x: arena.x + (arena.width - width) / 2,
-      y: arena.y + (showsMelds ? 4 : (arena.height - height) / 2),
-      width,
-      height,
-    }, 2);
+  private get showsMelds(): boolean {
+    return this.isRoundOver && this.view.last !== null;
+  }
+
+  /** O monte e o descarte, lado a lado; com os jogos de quem bateu à mostra, na metade de cima. */
+  private piles({ inner, cardWidth, cardHeight }: Geometry): { scale: number; stock: Rect; discard: Rect } {
+    const room = this.showsMelds ? inner.height / 2 : inner.height;
+    const label = this.arena ? SLOT_LABEL : 0;
+    const gap = 8;
+    const scale = Math.min(
+      this.showsMelds ? 0.8 : LARGEST,
+      (inner.width - gap) / (cardWidth * 2.4),
+      (room - label - 8) / (cardHeight * 1.1),
+    );
+    const width = cardWidth * scale * 1.2;
+    const height = cardHeight * scale * 1.1 + label;
+    const x = inner.x + inner.width / 2;
+    const y = inner.y + (room - height) / 2;
+    return {
+      scale,
+      stock: { x: x - gap / 2 - width, y, width, height },
+      discard: { x: x + gap / 2, y, width, height },
+    };
   }
 
   protected place(geometry: Geometry): Placement[] {
-    const { center, cardWidth, cardHeight, arena } = geometry;
-    const { view, drawn } = this;
+    const { view, drawn, showsMelds } = this;
     const active = this.myTurn && !this.concealed && !this.busy;
-    const showsMelds = this.isRoundOver && view.last !== null;
-    const slots = arena ? this.pileSlots(arena, cardWidth, showsMelds) : null;
-    const pileScale = Math.min(showsMelds ? 0.6 : 1, slots ? (slots[0]!.height - 25) / cardHeight : 1);
-    const pileY = showsMelds ? center.y - cardHeight * 0.55 : center.y;
-    const stock = slots ? slotCenter(slots[0]!) : { x: center.x - cardWidth * 0.62 * pileScale, y: pileY };
-    const discard = slots ? slotCenter(slots[1]!) : { x: center.x + cardWidth * 0.62 * pileScale, y: pileY };
-    if (slots) this.drawArenaSlots([
-      { rect: slots[0]!, text: `Compra · ${view.stockCount}`, active: active && view.phase === 'draw' },
-      { rect: slots[1]!, text: `Descarte · ${view.discards.length}`, active: active && (view.canTakeDiscard || this.selected !== null) },
+    const { scale: pileScale, stock: stockRect, discard: discardRect } = this.piles(geometry);
+    const middle = (rect: Rect) => this.arena
+      ? slotCenter(rect)
+      : { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    const stock = middle(stockRect);
+    const discard = middle(discardRect);
+    if (this.arena) this.drawArenaSlots([
+      { rect: stockRect, text: `Compra · ${view.stockCount}`, active: active && view.phase === 'draw' },
+      { rect: discardRect, text: `Descarte · ${view.discards.length}`, active: active && (view.canTakeDiscard || this.selected !== null) },
     ]);
     const placements: Placement[] = [];
 
@@ -396,15 +408,15 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     return placements;
   }
 
-  /** Os jogos de quem bateu, abertos no meio da mesa. */
-  private meldPlacements({ center, width, cardWidth, cardHeight }: Geometry, last: RoundResult): Placement[] {
-    const scale = 0.7;
+  /** Os jogos de quem bateu, abertos na metade de baixo da mesa. */
+  private meldPlacements({ center, inner, cardWidth, cardHeight }: Geometry, last: RoundResult): Placement[] {
+    const scale = Math.min(1, (inner.height / 2 - 8) / cardHeight, inner.width / (cardWidth * 5));
     const cardSpace = cardWidth * scale;
     const gap = 8;
     const groups = last.melds.length;
     const overlapped = last.melds.flat().length - groups;
-    const free = width * 0.74 - groups * cardSpace - (groups - 1) * gap;
-    const step = Math.min(cardSpace * 0.45, free / overlapped);
+    const free = inner.width - 8 - groups * cardSpace - (groups - 1) * gap;
+    const step = Math.max(Math.min(cardSpace * 0.45, free / overlapped), 0);
     const total = groups * cardSpace + (groups - 1) * gap + overlapped * step;
     let x = center.x - total / 2 + cardSpace / 2;
     let index = 0;
@@ -414,7 +426,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
         from: handKey(last.winner, index++),
         card,
         x: x + i * step,
-        y: center.y + cardHeight * 0.45,
+        y: inner.y + inner.height * 0.75,
         scale,
       }));
       x += (meld.length - 1) * step + cardSpace + gap;

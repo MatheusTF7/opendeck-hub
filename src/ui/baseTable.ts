@@ -2,16 +2,15 @@ import type { Card } from '../core/cards';
 import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import type { Direction, Seat } from '../core/table';
 import { readSaved, writeSaved } from '../net/storage';
-import { isArenaWide } from './arenaLayout';
-import type { Rect } from './buracoLayout';
 import { hasReducedHand } from './cardArt';
-import { cardWidthAtSize, currentCardIndexSize, currentCardSize } from './cardSize';
+import { cardWidthAtSize, currentCardIndexSize } from './cardSize';
 import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, layoutHand } from './handLayout';
 import { notice } from './notice';
 import { CardScene, MOVE_MS, type Placement, type Point } from './scene';
 import type { GameTable, TablePort } from './table';
+import { actionsWidth, isWide, LOW_HEIGHT, seatsAround, type Rect, type Seats, type Side } from './tableFrame';
 import { checkField, leaveFullscreen, tableMenu } from './tableMenu';
 
 export const handKey = (seat: Seat, index: number) => `hand-${seat}-${index}`;
@@ -23,6 +22,8 @@ const DIRECTION_ARROWS =
 export type TableView = 'classic' | 'outside' | 'fixed' | 'arena' | 'overhead';
 const TABLE_VIEW_LABELS: Record<TableView, string> = { classic: 'Clássica', outside: '3D', fixed: '2.5D', arena: 'Arena', overhead: '2D' };
 const OTHER_HANDS_KEY = 'arena-hands';
+/** Cada mão fica virada para o dono dela. */
+const SEAT_ROTATIONS = [0, -90, 180, 90] as const;
 const TABLE_VIEW_ICON =
   '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">' +
   '<path d="M7 9h10l4 9H3z" stroke-linejoin="round"/><circle cx="12" cy="4.5" r="2"/></svg>';
@@ -32,6 +33,9 @@ const MAX_BACKLOG = 3;
 
 /** Quanto dura, no máximo, a soma das pausas entre um pacote de cartas e o seguinte, em ms. */
 const DEAL_PAUSES = 1_500;
+
+/** Folga entre a mesa e a borda da tela. */
+const EDGE = 4;
 
 /** Quanto a carta arrastada para fora da mão fica acima do dedo, em alturas de carta. */
 const LIFT = 0.35;
@@ -51,17 +55,27 @@ interface TurnNotice {
   text?: string;
 }
 
-/** Medidas da mesa no tamanho atual da tela. */
-export interface Geometry {
+/** Como a tela se divide entre a mesa, a mão e as ações. */
+export interface Frame {
+  /** Largura da mesa e da mão, sem a coluna de ações. */
   width: number;
   height: number;
   cardWidth: number;
   cardHeight: number;
+  /** Altura da mão deste lugar, com a folga de baixo. */
+  handHeight: number;
+  /** Centro da fileira de baixo da mão deste lugar. */
+  hand: Point;
+  /** Todo o espaço da mesa. */
+  area: Rect;
+}
+
+/** Medidas da mesa no tamanho atual da tela. */
+export interface Geometry extends Frame {
+  /** O meio da mesa, sem os lugares dos outros jogadores. */
+  inner: Rect;
   center: Point;
-  /** Centro da mão em cada lado: 0 embaixo, 1 direita, 2 em cima, 3 esquerda. */
-  sides: [Point, Point, Point, Point];
-  arena?: Rect;
-  arenaHands?: { cardWidth: number; spread: number };
+  seats: Seats;
 }
 
 export interface HandDrop {
@@ -103,10 +117,13 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly dialog = h('dialog', { className: 'result' });
   protected readonly error = notice('action-notice');
   protected readonly prompt = h('div', { className: 'prompt' }, this.error.element, this.status, this.controls);
-  private readonly arenaPlayers = h('ul', { className: 'arena-players', ariaLabel: 'Jogadores da mesa' });
-  private readonly arenaSurface = h('div', { className: 'arena-surface', ariaHidden: 'true' });
-  private readonly arenaSlotLayer = h('div', { className: 'arena-slots' });
-  protected showOtherHands = readSaved(OTHER_HANDS_KEY) === 'on';
+  protected readonly bar: HTMLElement;
+  /** Com a tela deitada, a coluna com os botões, o placar e as ações; em pé, não ocupa lugar. */
+  protected readonly side: HTMLElement;
+  protected readonly surface = h('div', { className: 'surface', ariaHidden: 'true' });
+  protected readonly arenaSlotLayer = h('div', { className: 'arena-slots' });
+  protected wide = false;
+  protected showOtherHands = readSaved(OTHER_HANDS_KEY) !== 'off';
   private readonly otherHands = checkField('Mostrar as mãos dos outros jogadores', OTHER_HANDS_KEY, (on) => {
     this.showOtherHands = on;
     writeSaved(OTHER_HANDS_KEY, on ? 'on' : 'off');
@@ -125,7 +142,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected readonly menu: ReturnType<typeof tableMenu>;
   private readonly resize = new ResizeObserver(() => void this.layout());
   private readonly promptResize = new ResizeObserver(() => {
-    if (this.resizeForPrompt) void this.layout();
+    // Deitado, as ações não tiram espaço da mesa.
+    if (!this.wide) void this.layout();
   });
 
   protected view: View;
@@ -185,18 +203,17 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       () => this.applyCardIndexSize(),
       () => this.port.deal,
     ));
+    this.bar = h('header', { className: 'table-bar' }, this.scoreBar, this.viewButton, menu.button, exit);
+    this.side = h('div', { className: 'table-side' }, this.bar, this.info, this.prompt);
     this.board = h(
       'div',
       { className: 'board' },
-      h('header', {}, this.scoreBar, this.viewButton, menu.button, exit),
-      this.info,
-      this.arenaPlayers,
-      this.arenaSurface,
+      this.side,
+      this.surface,
       this.arenaSlotLayer,
       this.scene.element,
       this.dropMark,
       ...this.plates,
-      this.prompt,
       h('div', { role: 'status' }, this.announcement),
       this.dialog,
       menu.dialog,
@@ -315,7 +332,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.port = port;
     this.online = online;
     this.drawPlates();
-    this.drawArenaPlayers();
+    if (!this.busy) void this.layout();
   }
 
   // ---- Fila de atualizações ----
@@ -427,7 +444,6 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected drawTable(): void {
     this.drawScore();
     this.drawPlates();
-    this.drawArenaPlayers();
     this.controls.replaceChildren();
   }
 
@@ -435,20 +451,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return this.tableView === 'arena';
   }
 
-  protected get resizeForPrompt(): boolean {
-    return this.arena;
-  }
-
-  protected get arenaPromptHeight(): number {
-    return Math.max(this.prompt.offsetHeight + 6, this.board.clientHeight <= 480 ? 48 : 84);
-  }
-
   protected releaseWithGeometry(dropped: boolean): void {
     if (this.geometry) this.releaseSource(dropped, this.geometry);
-  }
-
-  protected get canShowOtherHands(): boolean {
-    return this.arena;
   }
 
   private get nextTableView(): TableView {
@@ -462,13 +466,11 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     writeSaved('table-view', this.tableView);
     this.dragging = null;
     this.showTableView();
-    this.drawArenaPlayers();
     void this.layout(this.tableViewChanged(previous));
   }
 
   private showTableView(): void {
     this.board.classList.toggle('arena', this.arena);
-    this.otherHands.field.hidden = !this.canShowOtherHands;
     const current = TABLE_VIEW_LABELS[this.tableView];
     const next = TABLE_VIEW_LABELS[this.nextTableView];
     this.viewLabel.textContent = current;
@@ -481,7 +483,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return 0;
   }
 
-  protected arenaTeam(_seat: Seat): number | undefined {
+  /** A dupla de cada um, que dá a cor do nome; undefined se não há duplas. */
+  protected seatTeam(_seat: Seat): number | undefined {
     return undefined;
   }
 
@@ -489,53 +492,58 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     return false;
   }
 
-  private drawArenaPlayers(): void {
-    if (!this.arena) return;
-    const { seat: own, handCounts } = this.view;
-    const turn = this.waitingFor(this.view);
-    this.arenaPlayers.replaceChildren(...handCounts.map((_, offset) => {
-      const seat = (own + offset) % handCounts.length;
-      const count = handCounts[seat]!;
-      const team = this.arenaTeam(seat);
-      const active = seat === turn;
-      const name = seat === own && this.port.seat !== null ? `${this.name(seat)} (você)` : this.name(seat);
-      const note = this.online[seat] === false ? 'Desconectado' : this.plateNote(seat);
-      const player = h('li', { className: team === undefined ? '' : `team-${team}`, ariaCurrent: active ? 'true' : null },
-        h('strong', { title: name }, name),
-        h('small', {}, active ? 'Na vez' : '', active && note ? ' · ' : '', note ?? ''),
-        h('span', { className: 'arena-count', ariaLabel: `${count} ${count === 1 ? 'carta' : 'cartas'}` }, String(count)),
-      );
-      player.classList.toggle('fino', this.isFino(seat));
-      return player;
-    }));
-    this.board.classList.toggle('your-turn', own === turn);
-  }
-
   protected drawArenaSlots(slots: readonly { rect: Rect; text: string; active?: boolean }[]): void {
     this.arenaSlotLayer.replaceChildren(...slots.map(({ rect, text, active }) => {
       const slot = h('div', { className: `arena-slot${active ? ' available' : ''}` }, h('span', {}, text));
-      this.setArenaRect(slot, rect);
+      this.position(slot, rect);
       return slot;
     }));
   }
 
-  private setArenaRect(element: HTMLElement, { x, y, width, height }: Rect): void {
-    Object.assign(element.style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+  protected position({ style }: HTMLElement, { x, y, width, height }: Rect): void {
+    Object.assign(style, { translate: `${x}px ${y}px`, width: `${width}px`, height: `${height}px` });
   }
 
   private drawPlates(): void {
     const { seat: own, handCounts } = this.view;
+    const turn = this.waitingFor(this.view);
+    this.board.classList.toggle('own-turn', own === turn);
     this.plates.forEach((plate) => (plate.hidden = true));
-    for (let seat = 0; seat < handCounts.length; seat++) {
-      if (seat === own) continue;
-      const plate = this.plates[this.sideOf(seat) - 1]!;
+    handCounts.forEach((count, seat) => {
+      if (seat === own) return;
+      const side = this.sideOf(seat);
+      const plate = this.plates[side - 1]!;
       const away = this.online[seat] === false;
       const note = away ? 'desconectado' : this.plateNote(seat);
+      const team = this.seatTeam(seat);
       plate.hidden = false;
-      plate.replaceChildren(h('span', {}, this.plateText(seat)));
+      plate.className = `plate side-${side}${team === undefined ? '' : ` team-${team}`}`;
       plate.classList.toggle('away', away);
-      if (note) plate.append(h('small', {}, note));
-    }
+      plate.classList.toggle('active', seat === turn);
+      plate.classList.toggle('fino', this.isFino(seat));
+      plate.ariaCurrent = seat === turn ? 'true' : null;
+      plate.title = this.name(seat);
+      plate.replaceChildren(
+        h('span', {}, this.plateText(seat)),
+        ...(note ? [h('small', {}, note)] : []),
+        h('b', { ariaLabel: `${count} ${count === 1 ? 'carta' : 'cartas'}` }, String(count)),
+      );
+    });
+  }
+
+  /** O nome encosta na mão do jogador, no sentido da borda da mesa. */
+  private placePlates({ names }: Seats): void {
+    this.plates.forEach((plate, i) => {
+      const spot = names[(i + 1) as Side];
+      if (!spot || plate.hidden) return;
+      plate.style.maxWidth = `${spot.maxWidth}px`;
+      const reach = plate.offsetWidth / 2;
+      Object.assign(plate.style, {
+        left: `${spot.x + spot.away.x * reach}px`,
+        top: `${spot.y + spot.away.y * reach}px`,
+        rotate: `${spot.rotation}deg`,
+      });
+    });
   }
 
   protected name(seat: Seat): string {
@@ -588,8 +596,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected dragSource(_id: string, _at: Point): void {}
   protected releaseSource(_dropped: boolean, _geometry: Geometry): void {}
 
-  protected outsideHand({ width, height, cardWidth }: Geometry, at: Point): boolean {
-    return at.y < height - this.handHeight(width, cardWidth) - 16;
+  protected outsideHand({ height, handHeight }: Geometry, at: Point): boolean {
+    return at.y < height - handHeight - 4;
   }
 
   private activeDropArea(geometry: Geometry): Rect | null {
@@ -750,10 +758,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   // ---- Posições ----
 
   /** Lado da mesa visto por quem joga: 0 embaixo, 1 direita, 2 em cima, 3 esquerda. */
-  protected sideOf(seat: Seat): 0 | 1 | 2 | 3 {
+  protected sideOf(seat: Seat): Side {
     const seats = this.view.handCounts.length;
     const turn = (seat - this.view.seat + seats) % seats;
-    return ({ 2: [0, 2], 3: [0, 1, 3] }[seats]?.[turn] ?? turn) as 0 | 1 | 2 | 3;
+    return ({ 2: [0, 2], 3: [0, 1, 3] }[seats]?.[turn] ?? turn) as Side;
   }
 
   protected async layout(ms = MOVE_MS): Promise<void> {
@@ -784,115 +792,113 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   }
 
   /** A mão deste lugar na forma escolhida: em leque ou em fileiras retas. */
-  protected ownPose({ width, cardWidth, cardHeight, sides }: Geometry, count: number, wrap = true): HandPose {
-    const base = sides[0];
-    const { pose } = layoutHand(this.handStyle, count, width, cardWidth, wrap);
+  protected ownPose({ width, cardWidth, cardHeight, hand: base }: Geometry, count: number): HandPose {
+    const { pose } = layoutHand(this.handStyle, count, width, cardWidth);
     return (index) => {
       const { x, y, rotation } = pose(index);
       return { x: base.x + x, y: base.y + cardHeight / 2 + y, rotation, scale: 1 };
     };
   }
 
-  protected measure(): Geometry {
-    if (this.arena) return this.measureArena();
-    const { clientWidth: width, clientHeight: height } = this.board;
-    const cardWidth = cardWidthAtSize(Math.min(width * 0.19, height * 0.115, 96));
-    const cardHeight = cardWidth * 1.4;
-    this.scene.setCardWidth(cardWidth);
-    const handHeight = this.handHeight(width, cardWidth);
-    this.board.style.setProperty('--hand-h', `${handHeight + 16}px`);
+  /** O tamanho visível, mesmo que a mesa seja mais alta que a tela. */
+  protected get viewport(): { width: number; height: number } {
+    return { width: this.board.clientWidth, height: this.board.clientHeight };
+  }
 
-    const top = 96;
-    /** Em telas deitadas o aviso e o botão ficam em uma linha só (ver style.css). */
-    const promptHeight = height <= 480 ? 50 : 90;
-    const center: Point = {
-      x: width / 2,
-      y: (top + height - handHeight - promptHeight) / 2 + 10,
-    };
-    const [right, across, left] = [this.plates[0]!, this.plates[1]!, this.plates[2]!];
-    right.style.top = left.style.top = `${center.y - cardWidth - 32}px`;
-    // Com pouca altura, o nome de quem está em frente vai para o lado das cartas dele.
-    const beside = height < 600;
-    across.classList.toggle('beside', beside);
-    across.style.left = `${width / 2 + (beside ? cardWidth + 8 : 0)}px`;
-    across.style.top = `${beside ? top : top + cardHeight * 0.45 + 6}px`;
+  /** Em pé, onde a mesa começa, abaixo dos botões. */
+  protected get tableTop(): number {
+    return this.info.offsetTop + this.info.offsetHeight;
+  }
+
+  /** Em pé, a altura reservada para as ações, entre a mesa e a mão. */
+  protected get promptHeight(): number {
+    return Math.max(this.prompt.offsetHeight + 6, this.promptRoom);
+  }
+
+  /** O mínimo reservado, para a mesa não mudar de tamanho quando os botões aparecem e somem. */
+  protected get promptRoom(): number {
+    return 84;
+  }
+
+  /** Espaço livre embaixo da mão. */
+  protected get handInset(): number {
+    return this.viewport.height <= LOW_HEIGHT ? 6 : 12;
+  }
+
+  protected setWide(wide: boolean): void {
+    this.wide = wide;
+    this.board.classList.toggle('wide', wide);
+  }
+
+  protected frame(): Frame {
+    const { width: full, height } = this.viewport;
+    const wide = isWide(full, height);
+    if (wide !== this.wide) this.setWide(wide);
+    const actions = wide ? actionsWidth(full) : 0;
+    const width = full - actions;
+    this.board.style.setProperty('--side-w', `${actions}px`);
+    const preferred = cardWidthAtSize(Math.min(width * 0.19, height * (wide ? 0.135 : 0.115), 96));
+    // Uma mão muito grande ainda precisa deixar espaço para a mesa.
+    const cardWidth = this.fitHandWidth(width, preferred, height * 0.4);
+    const cardHeight = cardWidth * 1.4;
+    const inset = this.handInset;
+    const handHeight = this.handHeight(width, cardWidth) + inset;
+    this.scene.setCardWidth(cardWidth);
+    this.board.style.setProperty('--hand-h', `${handHeight}px`);
+    const top = wide ? EDGE : this.tableTop;
+    const bottom = height - handHeight - (wide ? 0 : this.promptHeight);
     return {
-      width,
-      height,
-      cardWidth,
-      cardHeight,
-      center,
-      sides: [
-        { x: width / 2, y: height - cardHeight / 2 - 16 },
-        { x: width - cardHeight * 0.2, y: center.y },
-        { x: width / 2, y: top + cardHeight * 0.2 },
-        { x: cardHeight * 0.2, y: center.y },
-      ],
+      width, height, cardWidth, cardHeight, handHeight,
+      hand: { x: width / 2, y: height - cardHeight / 2 - inset },
+      area: { x: EDGE, y: top, width: width - 2 * EDGE, height: Math.max(bottom - top, 40) },
     };
   }
 
-  private measureArena(): Geometry {
-    const { clientWidth: width, clientHeight: height } = this.board;
-    const margin = width < 500 ? 8 : 16;
-    const wide = isArenaWide(width, height);
-    const belowPlayers = this.arenaPlayers.offsetTop + this.arenaPlayers.offsetHeight;
-    const playerWidth = (this.arenaPlayers.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
-    const size = currentCardSize();
-    const backWidth = this.showOtherHands ? Math.min(cardWidthAtSize(Math.min(24, height * 0.045), size), playerWidth / 3) : 0;
-    const backHeight = backWidth * 1.4;
-    const top = belowPlayers + 8 + (backWidth > 0 ? backHeight + 6 : 0);
-    const promptHeight = this.arenaPromptHeight;
-    const minSurface = wide ? 92 : 128;
-    const maxHand = Math.max(height - top - promptHeight - minSurface, height * 0.14);
-    const preferredWidth = cardWidthAtSize(Math.min(width * 0.19, height * (wide ? 0.12 : 0.115), 100), size);
-    const cardWidth = this.fitHandWidth(width, preferredWidth, maxHand - 10);
-    const cardHeight = cardWidth * 1.4;
-    const handHeight = this.handHeight(width, cardWidth) + 10;
-    const arena = { x: margin, y: top, width: width - 2 * margin, height: Math.max(height - top - handHeight - promptHeight, 40) };
-    const center = { x: width / 2, y: top + arena.height / 2 };
-    const sides: Geometry['sides'] = [
-      { x: width / 2, y: height - cardHeight / 2 - 10 }, center, center, center,
-    ];
-    this.view.handCounts.forEach((_, seat) => {
-      const side = this.sideOf(seat);
-      if (side === 0) return;
-      const offset = (seat - this.view.seat + this.view.handCounts.length) % this.view.handCounts.length;
-      const player = this.arenaPlayers.children[offset] as HTMLElement | undefined;
-      if (player) sides[side] = { x: this.arenaPlayers.offsetLeft + player.offsetLeft + player.offsetWidth / 2,
-        y: belowPlayers + (backWidth > 0 ? 6 + backHeight / 2 : 0) };
-    });
-    this.scene.setCardWidth(cardWidth);
-    this.board.style.setProperty('--hand-h', `${handHeight}px`);
-    this.setArenaRect(this.arenaSurface, arena);
-    return {
-      width, height, cardWidth, cardHeight, center, sides, arena,
-      ...(backWidth > 0 && { arenaHands: { cardWidth: backWidth, spread: Math.min(backWidth * 3, playerWidth - backWidth - 8) } }),
-    };
+  /** Junta à tela dividida a mesa e os lugares em volta dela. */
+  protected withSeats(frame: Frame, surface: Rect, seats: Seats): Geometry {
+    this.position(this.surface, surface);
+    this.placePlates(seats);
+    const { inner } = seats;
+    return { ...frame, inner, seats, center: { x: inner.x + inner.width / 2, y: inner.y + inner.height / 2 } };
+  }
+
+  protected measure(): Geometry {
+    const frame = this.frame();
+    const sides = this.view.handCounts.map((_, seat) => this.sideOf(seat));
+    return this.withSeats(frame, frame.area, seatsAround(frame.area, frame.cardWidth, sides, this.showOtherHands));
+  }
+
+  /** Do lugar visto na tela para o lugar na mesa, que pode estar girada. */
+  protected onTable(point: Point): Point {
+    return point;
   }
 
   /** A mão deste lugar embaixo, na forma escolhida; as outras, menores, em volta da mesa. */
-  protected handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
-    const { cardWidth, sides } = geometry;
+  private handPose(geometry: Geometry, seat: Seat, count: number): HandPose {
     const side = this.sideOf(seat);
-    const base = sides[side];
     if (side === 0) return this.ownPose(geometry, count);
-    if (geometry.arena) {
-      const { arenaHands } = geometry;
-      if (!arenaHands) return () => ({ ...base, rotation: 0, scale: 0 });
-      const scale = arenaHands.cardWidth / cardWidth;
-      const step = Math.min(arenaHands.cardWidth * 0.28, arenaHands.spread / Math.max(count - 1, 1));
-      return (index) => ({ x: base.x + (index - (count - 1) / 2) * step, y: base.y, rotation: 0, scale });
-    }
-    const vertical = side === 1 || side === 3;
-    // Mãos grandes não passam da largura de uma de 10, para não cobrir o que está ao lado.
-    const step = cardWidth * Math.min(0.16, 1.44 / Math.max(count - 1, 1));
+    const spot = geometry.seats.hands[side]!;
+    const { x, y } = this.onTable(spot);
+    const rotation = SEAT_ROTATIONS[side];
+    // Escondida, a mão some no lugar do nome: é de lá que as cartas saem.
+    if (spot.depth === 0) return () => ({ x, y, rotation, scale: 0 });
+    const style = this.handStyle === 'fan' ? 'fan' : 'line';
+    const largest = spot.depth / 1.4;
+    const tall = layoutHand(style, count, spot.length + 20, largest, false).height / 1.4 - largest * 0.2;
+    // O leque é mais alto que uma carta: as dele encolhem para caber na borda.
+    const cardWidth = largest * Math.min(1, largest / tall);
+    const { height, pose } = layoutHand(style, count, spot.length + 20, cardWidth, false);
+    const middle = (height - cardWidth * 0.28) / 2;
+    const turn = (rotation * Math.PI) / 180;
     return (index) => {
-      const offset = index - (count - 1) / 2;
+      const card = pose(index);
+      const along = card.x;
+      const across = card.y + middle;
       return {
-        x: base.x + (vertical ? 0 : offset * step),
-        y: base.y + (vertical ? offset * step : 0),
-        rotation: vertical ? 90 : 0,
-        scale: 0.5,
+        x: x + along * Math.cos(turn) - across * Math.sin(turn),
+        y: y + along * Math.sin(turn) + across * Math.cos(turn),
+        rotation: rotation + card.rotation,
+        scale: cardWidth / geometry.cardWidth,
       };
     };
   }

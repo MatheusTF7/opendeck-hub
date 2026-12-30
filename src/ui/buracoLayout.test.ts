@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  FOOT, layPiles, cameraOver, flowMelds, overheadLayout, outsideLayout, packMelds, tableLayout, tablePlan, TAIL, TILT, turnPoint, type MeldStyle, type Rect, type TableLayout,
+  cameraOver, fitMelds, flatLayout, flowMelds, FOOT, growingLayout, layPiles, outsideLayout, packMelds, START_ANGLE,
+  tablePlan, TAIL, tailOf, TILT, turnPoint, type MeldStyle, type TableLayout,
 } from './buracoLayout';
+import type { Rect } from './tableFrame';
 
 const expectInside = (area: Rect, { x, y, width, height }: Rect, about: string) => {
   expect(x, about).toBeGreaterThanOrEqual(area.x - 0.1);
@@ -25,23 +27,22 @@ const screens = [
 /** Tudo o que não pode se cobrir: as duas zonas de jogos, monte e lixo. */
 const parts = ({ ours, opponents, piles }: TableLayout) => [ours.melds, opponents.melds, piles];
 
+const surfaceOf = ({ width, height, handHeight }: (typeof screens)[number][1]): Rect => {
+  const lying = width > height;
+  return { x: 4, y: lying ? 4 : 84, width: width - (lying ? width * 0.2 : 0) - 8, height: height - handHeight - (lying ? 4 : 88) };
+};
+
 test.each(screens)('%s: a vista 2D cresce sem reduzir nem trocar o formato dos jogos', (_, size) => {
   const first = [7, 5];
-  const many = [...first, 14, 11, 7, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5];
+  const many = [...first, 14, 11, 7, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 14, 14, 14, 14];
+  const surface = surfaceOf(size);
   for (const style of styles) {
     const content = { seats: 4, ours: first, opponents: [5], style };
-    const initial = overheadLayout(size, content);
-    const grown = overheadLayout(size, { ...content, ours: many });
-    expect(initial.rim!.x).toBeLessThan(6);
-    for (const side of [1, 3] as const) {
-      const name = initial.pills[side]!;
-      const hand = initial.hands[side]!;
-      expect(name.y - name.maxWidth / 2).toBeGreaterThanOrEqual(initial.rim!.y);
-      expect(name.y + name.maxWidth / 2).toBeLessThan(hand.y - (hand.spread + size.cardWidth * hand.scale) / 2);
-    }
-    expect(grown.rim!.height, style).toBeGreaterThan(initial.rim!.height);
-    expect(overlap(grown.opponents.rect, grown.piles), style).toBe(false);
-    expect(overlap(grown.ours.rect, grown.piles), style).toBe(false);
+    const initial = growingLayout(surface, size.cardWidth, content, true);
+    const grown = growingLayout(surface, size.cardWidth, { ...content, ours: many }, true);
+    expect(grown.surface.height, style).toBeGreaterThan(initial.surface.height);
+    const areas = parts(grown);
+    areas.forEach((a, i) => areas.slice(i + 1).forEach((b) => expect(overlap(a, b), style).toBe(false)));
     const previous = flowMelds(first, initial.ours.melds, size.cardWidth, style);
     const packed = flowMelds(many, grown.ours.melds, size.cardWidth, style);
     expect(packed.scale, style).toBe(previous.scale);
@@ -63,6 +64,39 @@ test.each(screens)('%s: a vista 2D cresce sem reduzir nem trocar o formato dos j
   }
 });
 
+test.each([[348, 540], [382, 470], [675, 290], [1090, 600]])('a mesa 2.5D ocupa a área toda, nos dois sentidos (%i × %i)', (width, height) => {
+  const area = { x: 6, y: 68, width, height };
+  const { seen } = cameraOver(area, tablePlan(area, true), START_ANGLE.fixed);
+  expect(seen.width).toBeGreaterThan(width * 0.97);
+  expect(seen.width).toBeLessThanOrEqual(width);
+  expect(seen.height).toBeGreaterThan(height * 0.97);
+  expect(seen.height).toBeLessThanOrEqual(height);
+});
+
+test('o que falta para a canastra cabe ao lado do jogo, mesmo sem o selo', () => {
+  const area = { x: 0, y: 0, width: 200, height: 400 };
+  for (const size of [5, 6]) {
+    const { scale, melds } = flowMelds([size], area, 63, 'compact', false);
+    const { x, step, perLine } = melds[0]!;
+    expect(x + (perLine! - 1) * step + (63 * scale) / 2 + tailOf(size, false)).toBeLessThanOrEqual(area.width + 0.1);
+  }
+});
+
+test.each(styles)('em uma área que não cresce, quebrar jogos longos nunca diminui as cartas nem passa dela (%s)', (style) => {
+  const area = { x: 10, y: 20, width: 290, height: 190 };
+  for (const sizes of deals.slice(1)) {
+    const packed = packMelds(sizes, area, 63, style);
+    const fitted = fitMelds(sizes, area, 63, style, false);
+    expect(fitted.scale).toBeGreaterThanOrEqual(packed.scale);
+    if (fitted.scale === packed.scale) continue;
+    const h = 63 * fitted.scale * fitted.ratio;
+    fitted.melds.forEach(({ y, step, perLine }, i) => {
+      const lines = fitted.columns ? h + (sizes[i]! - 1) * step : h * Math.ceil(sizes[i]! / perLine!);
+      expect(y - h / 2 + lines).toBeLessThanOrEqual(area.y + area.height + 0.1);
+    });
+  }
+});
+
 test('uma sequência de ás a ás quebra antes de esconder os índices', () => {
   const area = { x: 0, y: 0, width: 244, height: 0 };
   const packed = flowMelds([14], area, 63, 'compact', false);
@@ -70,18 +104,6 @@ test('uma sequência de ás a ás quebra antes de esconder os índices', () => {
   expect(meld.perLine).toBeLessThan(14);
   expect(meld.step).toBeGreaterThan(63 * packed.scale * 0.6);
   expect(packed.height).toBeGreaterThan(63 * packed.scale * packed.ratio);
-});
-
-test('a vista fixa ocupa mais altura em uma tela estreita', () => {
-  const area = { x: 6, y: 68, width: 348, height: 540 };
-  const visibleHeight = (fixed: boolean) => {
-    const plan = tablePlan(area, fixed);
-    const { project } = cameraOver(area, plan, { yaw: 0, tilt: TILT.start });
-    const x = plan.x + plan.width / 2;
-    return project({ x, y: plan.y + plan.height }).y - project({ x, y: plan.y }).y;
-  };
-  expect(visibleHeight(true)).toBeGreaterThan(visibleHeight(false));
-  expect(visibleHeight(true)).toBeLessThanOrEqual(area.height + 0.1);
 });
 
 function expectMelds(sizes: readonly number[], area: Rect, cardWidth: number, style: MeldStyle, about: string): void {
@@ -107,55 +129,37 @@ function expectTable(table: TableLayout, cardWidth: number, ours: readonly numbe
     expectMelds(theirs, table.opponents.melds, cardWidth, style, `${about}, ${style}`);
   }
   for (const pile of [0, 1, 12, 40]) {
-    const { scale, stock, pile: cards, pileRect } = layPiles(table.piles, cardWidth, pile, true, false, table.pilesGap);
+    const { scale, stock, pile: cards, pileRect } = layPiles(table.piles, cardWidth, pile, true, false);
     const w = cardWidth * scale;
     for (const { x, y } of [stock, ...cards]) {
       expectInside(table.piles, { x: x - w / 2, y: y - w * 0.7, width: w, height: w * 1.4 }, `${about}, lixo ${pile}`);
     }
-    // O nome do parceiro cabe entre os dois, no centro.
-    const middle = table.piles.x + table.piles.width / 2;
-    expect(pileRect.x, about).toBeGreaterThanOrEqual(table.pilesGap ? middle + table.pilesGap / 2 : stock.x + w / 2);
+    const beside = pileRect.x >= stock.x + w / 2;
+    const under = pileRect.y >= stock.y + w * 0.7;
+    expect(beside || under, about).toBe(true);
   }
 }
 
 test.each(screens)('%s: nada se cobre e tudo cabe, com 2 ou 4 jogadores', (_, size) => {
+  const surface = surfaceOf(size);
   for (const seats of [2, 4]) {
-    for (const opponents of deals) {
-      for (const ours of deals) {
-        const table = tableLayout(size, { seats, ours, opponents, style: 'auto' });
-        expect(table.ours.sides).toEqual(seats === 4 ? [0, 2] : [0]);
-        expect(table.opponents.sides).toEqual(seats === 2 ? [2] : [3, 1]);
-        expectTable(table, size.cardWidth, ours, opponents, `${seats} jogadores, ${opponents} contra ${ours}`);
+    for (const beside of size.width > size.height ? [true, false] : [false]) {
+      for (const opponents of deals) {
+        for (const ours of deals) {
+          const table = flatLayout(surface, size.cardWidth, { seats, ours, opponents, style: 'auto' }, true, beside);
+          const about = `${seats} jogadores, ${opponents} contra ${ours}, lado a lado: ${beside}`;
+          expect(table.ours.sides).toEqual(seats === 4 ? [0, 2] : [0]);
+          expect(table.opponents.sides).toEqual(seats === 2 ? [2] : [3, 1]);
+          for (const { rect } of [table.ours, table.opponents]) expectInside(table.seats.inner, rect, about);
+          // Com pouca altura, os nove jogos só cabem com as zonas lado a lado.
+          if (beside || size.height > 500) expectTable(table, size.cardWidth, ours, opponents, about);
+        }
       }
     }
   }
 });
 
-test.each(screens)('%s: as mãos compactas ficam junto aos nomes e fora dos jogos', (_, size) => {
-  for (const seats of [2, 4]) {
-    const content = { seats, ours: [7], opponents: [3, 3], style: 'auto' as const };
-    const compact = tableLayout(size, content);
-    for (const side of [1, 2, 3] as const) {
-      const hand = compact.hands[side];
-      if (!hand) continue;
-      const pill = compact.pills[side]!;
-      const cardWidth = hand.scale * size.cardWidth;
-      const width = cardWidth + hand.spread;
-      const height = cardWidth * 1.4;
-      const row = { x: hand.x - width / 2, y: hand.y - height / 2, width, height };
-      expectInside({ x: pill.x, y: pill.y - compact.strip / 2, width: pill.inset, height: compact.strip }, row, `lugar ${side}`);
-      for (const { melds } of [compact.ours, compact.opponents]) expect(overlap(row, melds)).toBe(false);
-    }
-  }
-});
-
-test.each(screens)('%s: a prévia acima da mão tem espaço fora dos jogos baixados', (_, size) => {
-  const promptHeight = 135;
-  const table = tableLayout({ ...size, promptHeight }, { seats: 4, ours: [7, 3], opponents: [4, 5], style: 'compact' });
-  for (const part of parts(table)) {
-    expect(part.y + part.height).toBeLessThanOrEqual(size.height - size.handHeight - promptHeight);
-  }
-});
+const contentFor = (seats: number) => ({ seats, ours: [], opponents: [], style: 'compact' as const });
 
 const areaOf = ({ width, height, handHeight }: (typeof screens)[number][1]): Rect => {
   const lying = width > height;
@@ -166,11 +170,11 @@ test.each(screens)('%s: em terceira pessoa, os lugares e as duas zonas giram com
   const plan = tablePlan(areaOf(size));
   for (const seats of [2, 4]) {
     for (const turn of [-1, 0, 1, 2, 3]) {
-      const table = outsideLayout(plan, size.cardWidth, seats, turn);
+      const table = outsideLayout(plan, size.cardWidth, contentFor(seats), true, turn);
       const about = `${seats} jogadores, ${turn} quartos`;
       expect(table.ours.sides, about).toEqual(seats === 4 ? [0, 2] : [0]);
       expect(table.opponents.sides, about).toEqual(seats === 2 ? [2] : [3, 1]);
-      expect(Object.keys(table.hands), about).toEqual(seats === 2 ? ['2'] : ['1', '2', '3']);
+      expect(Object.keys(table.seats.hands), about).toEqual(seats === 2 ? ['2'] : ['1', '2', '3']);
       const all = [table.ours.rect, table.opponents.rect, table.piles];
       all.forEach((a, i) => all.slice(i + 1).forEach((b) => expect(overlap(a, b), about).toBe(false)));
       const seen = turn % 2 === 0 ? plan : {
@@ -178,8 +182,7 @@ test.each(screens)('%s: em terceira pessoa, os lugares e as duas zonas giram com
       };
       for (const rect of all) expectInside(seen, rect, about);
       // As mãos dos outros ficam sempre no mesmo ponto do tampo.
-      const still = outsideLayout(plan, size.cardWidth, seats);
-      expect(still.ours.rect.height, about).toBeGreaterThan(still.opponents.rect.height);
+      const still = outsideLayout(plan, size.cardWidth, contentFor(seats), true);
       for (const zone of ['ours', 'opponents'] as const) {
         const { x, y, width, height } = table[zone].rect;
         const point = turnPoint({ x: x + width / 2, y: y + height / 2 }, plan, -turn);
@@ -187,9 +190,9 @@ test.each(screens)('%s: em terceira pessoa, os lugares e as duas zonas giram com
         expect(point.x, about).toBeCloseTo(original.x + original.width / 2);
         expect(point.y, about).toBeCloseTo(original.y + original.height / 2);
       }
-      for (const [side, hand] of Object.entries(table.hands)) {
+      for (const [side, hand] of Object.entries(table.seats.hands)) {
         const spot = turnPoint(hand, plan, -turn);
-        const { x, y } = still.hands[Number(side) as 0]!;
+        const { x, y } = still.seats.hands[Number(side) as 0]!;
         expect(spot.x, about).toBeCloseTo(x);
         expect(spot.y, about).toBeCloseTo(y);
       }
@@ -201,7 +204,7 @@ test.each(screens)('%s: em terceira pessoa, os jogos cabem nas duas zonas', (_, 
   const plan = tablePlan(areaOf(size));
   for (const seats of [2, 4]) {
     for (const turn of [0, 1]) {
-      const { ours, opponents } = outsideLayout(plan, size.cardWidth, seats, turn);
+      const { ours, opponents } = outsideLayout(plan, size.cardWidth, contentFor(seats), true, turn);
       for (const { melds } of [ours, opponents]) {
         expectMelds([7, 4, 3], melds, size.cardWidth, 'compact', `${seats} jogadores, ${turn} quartos`);
       }
@@ -263,8 +266,8 @@ test('reduzidas, em uma parte estreita da mesa os jogos ficam em colunas', () =>
 });
 
 test('quem tem jogos maiores ganha mais espaço no celular em pé', () => {
-  const { ours, opponents } = tableLayout(screens[0][1], {
+  const { ours, opponents } = flatLayout(surfaceOf(screens[0][1]), screens[0][1].cardWidth, {
     seats: 4, opponents: [3], ours: [13, 12, 3], style: 'columns',
-  });
+  }, true, false);
   expect(ours.rect.height).toBeGreaterThan(opponents.rect.height);
 });

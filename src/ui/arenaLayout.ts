@@ -1,48 +1,44 @@
-import { meldSides, type Field, type LaidPiles, type Rect, type Side } from './buracoLayout';
+import type { LaidPiles } from './buracoLayout';
+import type { Rect, Side } from './tableFrame';
 
 const GAP = 8;
+/** Altura do nome dentro de cada vaga (ver `.arena-slot span` em style.css). */
+export const SLOT_LABEL = 18;
 
-export const isArenaWide = (width: number, height: number) => width >= 520 && width > height;
-
-export function arenaSlots({ x, y, width, height }: Rect, count: number): Rect[] {
+function arenaSlots({ x, y, width, height }: Rect, count: number): Rect[] {
   const slotWidth = (width - (count - 1) * GAP) / count;
   return Array.from({ length: count }, (_, i) => ({ x: x + i * (slotWidth + GAP), y, width: slotWidth, height }));
 }
 
 export function slotCenter({ x, y, width, height }: Rect) {
-  return { x: x + width / 2, y: y + (height - 18) / 2 + 2 };
+  return { x: x + width / 2, y: y + (height - SLOT_LABEL) / 2 + 2 };
 }
 
-export function arenaBuraco(area: Rect, cardWidth: number, seats: number, wide: boolean) {
-  const { x, y, width, height } = area;
-  const field = (rect: Rect, sides: Side[]): Field => ({
-    sides,
-    rect,
-    melds: { x: rect.x + 8, y: rect.y + 24, width: rect.width - 16, height: Math.max(rect.height - 30, 1) },
+/** Uma vaga por jogador, em cruz: a de cada um fica do lado em que ele está. `scale` é o da carta. */
+export function trickSlots(area: Rect, cardWidth: number, largest: number): { scale: number; slots: Record<Side, Rect> } {
+  const around = 10;
+  const scale = Math.min(
+    largest,
+    ((area.width - 2 * GAP) / 3 - around) / cardWidth,
+    ((area.height - GAP) / 2 - SLOT_LABEL - around) / (cardWidth * 1.4),
+  );
+  const width = cardWidth * scale + around;
+  const height = cardWidth * 1.4 * scale + SLOT_LABEL + around;
+  const x = area.x + (area.width - width) / 2;
+  const y = area.y + (area.height - height) / 2;
+  const at = (across: number, down: number) => ({
+    x: x + across * (width + GAP), y: y + (down * (height + GAP)) / 2, width, height,
   });
-  const sides = meldSides(seats);
-  if (wide) {
-    const pileWidth = Math.min(width * 0.38, cardWidth * 4.5);
-    const fieldSpace = width - pileWidth - GAP * 2;
-    const fieldWidth = fieldSpace / 2;
-    const pileHeight = Math.min(height, cardWidth * 1.4 + 24);
-    return {
-      ours: field({ x, y, width: fieldWidth, height }, sides.ours),
-      opponents: field({ x: x + width - fieldWidth, y, width: fieldWidth, height }, sides.opponents),
-      piles: { x: x + fieldWidth + GAP, y: y + (height - pileHeight) / 2, width: pileWidth, height: pileHeight },
-    };
-  }
-  const pileHeight = Math.min(cardWidth * 1.4 + 22, height * 0.36);
-  const fieldHeight = (height - pileHeight - GAP * 2) / 2;
-  const away = { x, y, width, height: fieldHeight };
-  return {
-    ours: field({ ...away, y: y + height - fieldHeight }, sides.ours),
-    opponents: field(away, sides.opponents),
-    piles: { x, y: y + fieldHeight + GAP, width, height: pileHeight },
-  };
+  return { scale, slots: { 0: at(0, 1), 1: at(1, 0), 2: at(0, -1), 3: at(-1, 0) } };
 }
 
+/** Em uma área mais alta que larga, o lixo fica embaixo, com a largura toda. */
 export function arenaBuracoSlots(area: Rect, hasMortos: boolean) {
+  if (area.height > area.width) {
+    const height = (area.height - GAP) / 2;
+    const [stock, mortos] = arenaSlots({ ...area, height }, hasMortos ? 2 : 1);
+    return { stock: stock!, mortos, discard: { ...area, y: area.y + height + GAP, height } };
+  }
   const slots = arenaSlots(area, hasMortos ? 3 : 2);
   return { stock: slots[0]!, mortos: hasMortos ? slots[1] : undefined, discard: slots.at(-1)! };
 }
@@ -63,6 +59,6 @@ export function arenaBuracoPiles(area: Rect, cardWidth: number, count: number, c
       x: center.x + (Math.max(i - (count - visible), 0) - (visible - 1) / 2) * step,
       y: center.y,
     })),
-    pileRect: { ...discard, height: discard.height - 18 },
+    pileRect: { ...discard, height: discard.height - SLOT_LABEL },
   };
 }
