@@ -496,7 +496,23 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     }
     this.announcement.append(h('span', {}, text));
     this.announcement.hidden = false;
+    this.placeAnnouncement(direction !== undefined);
     this.announcementTimer = setTimeout(() => this.clearAnnouncement(), ms);
+  }
+
+  /** O aviso da vez fica na beira da mesa, junto da mão, para não cobrir as cartas; os outros, no meio. */
+  private placeAnnouncement(turn: boolean): void {
+    const { announcement, geometry, scrollView } = this;
+    const near = turn && geometry !== null;
+    announcement.classList.toggle('turn', near);
+    if (!near) {
+      announcement.style.top = '';
+      return;
+    }
+    const table = geometry.height - geometry.handHeight - (this.wide ? 0 : this.promptHeight);
+    // Com a mesa mais alta que a tela, vale o que está à vista.
+    const seen = scrollView.scrollTop + scrollView.clientHeight;
+    announcement.style.top = `${Math.min(table, seen) - 6}px`;
   }
 
   private clearAnnouncement(): void {
@@ -654,6 +670,11 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
 
   protected button(label: string, onclick: () => void, className = 'primary'): HTMLButtonElement {
     return h('button', { className, type: 'button', onclick }, label);
+  }
+
+  /** O que ajuda sem fazer uma jogada, como organizar a mão. Vem sempre depois das ações. */
+  protected tool(label: string, onclick: () => void): HTMLButtonElement {
+    return this.button(label, onclick, 'secondary tool');
   }
 
   protected revealButton(): HTMLButtonElement {

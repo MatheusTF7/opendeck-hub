@@ -294,7 +294,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     }
     if (card && announces) {
       this.controls.append(
-        this.button('E avisar', () => this.send({ type: 'discard', card, ready: true }), 'secondary'),
+        this.button('Descartar e avisar', () => this.send({ type: 'discard', card, ready: true }), 'secondary'),
       );
     } else this.addHandButtons();
   }
@@ -302,10 +302,10 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
   private addHandButtons(): void {
     if (this.view.canCallReady) {
       this.controls.append(
-        this.button('Estou na boa', () => this.send({ type: 'ready' }), 'secondary'),
+        this.tool('Estou na boa', () => this.send({ type: 'ready' })),
       );
     }
-    this.controls.append(this.button('Organizar', () => this.organize(), 'secondary'));
+    this.controls.append(this.tool('Organizar', () => this.organize()));
   }
 
   private showResult(): void {

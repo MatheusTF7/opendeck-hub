@@ -1,4 +1,4 @@
-import { buildDeck, suitOf, type Card } from '../core/cards';
+import { buildDeck, rankOf, sortCards, suitOf, type Card } from '../core/cards';
 import type { PlayedCard, Seat } from '../core/table';
 import {
   defaultConfig,
@@ -174,6 +174,16 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     this.send({ type: 'play', card });
   }
 
+  /** Agrupa por naipe; se a mão já está assim, por força. */
+  private organize(): void {
+    const { ranks } = defaultConfig;
+    const suited = sortCards(this.view.hand, ranks);
+    const isSuited = this.ownHand().every((card, i) => card === suited[i]);
+    const power = (card: Card) => ranks.indexOf(rankOf(card));
+    this.orders.set(this.view.seat, isSuited ? [...suited].sort((a, b) => power(a) - power(b)) : suited);
+    void this.layout();
+  }
+
   /** Na vez, uma carta que não segue o naipe. */
   protected override refuse(card: Card): void {
     if (this.view.playable.length === 0) return;
@@ -206,11 +216,6 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
       ),
     );
     this.info.textContent = `Mão ${view.handNumber}, até ${view.target} pontos. Carteador: ${this.name(view.dealer)}`;
-  }
-
-  /** Durante o jogo não há botões, só o aviso da vez. */
-  protected override get promptRoom(): number {
-    return 0;
   }
 
   protected drawPrompt(): void {
@@ -251,7 +256,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     const suit = lead && suitOf(lead.card);
     const hint = suit ? `naipe de ${SUIT_NAME[suit]} ${SUIT_SYMBOL[suit]}` : 'comece a vaza';
     this.status.textContent = `${whose}: ${hint}`;
-    if (this.concealed) this.controls.append(this.revealButton());
+    this.controls.append(this.concealed ? this.revealButton() : this.tool('Organizar', () => this.organize()));
   }
 
   private showResult(): void {

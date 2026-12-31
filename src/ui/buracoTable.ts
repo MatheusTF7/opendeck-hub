@@ -953,23 +953,23 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     else this.showPlay();
     if (this.canSeparateMelds && this.picked.length >= 3) {
       const meld = layMeld(this.picked, meldRules(this.view));
-      if (meld) this.controls.append(this.button('Separar batida', () => this.separateMeld(meld), 'secondary count-meld'));
+      if (meld) this.controls.append(this.tool('Separar batida', () => this.separateMeld(meld)));
     }
     if (this.picked.length === 0) {
       if (canAsk && turn === seat) this.controls.append(this.askButton());
-      this.controls.append(this.button('Organizar', () => this.organize(), 'secondary'));
+      this.controls.append(this.tool('Organizar', () => this.organize()));
     } else if (this.picked.length > 1) {
       this.controls.append(
-        this.button('Limpar', () => {
+        this.tool('Limpar', () => {
           this.picked = [];
           this.refresh();
-        }, 'secondary'),
+        }),
       );
     }
   }
 
   private askButton(): HTMLButtonElement {
-    const button = this.button('', () => this.send({ type: 'ask' }), 'secondary');
+    const button = this.tool('', () => this.send({ type: 'ask' }));
     button.ariaLabel = 'Perguntar ao parceiro: posso bater?';
     // Em telas apertadas, só a forma curta cabe ao lado dos outros botões (ver style.css).
     button.append(h('span', { className: 'long' }, 'Posso bater?'), h('span', { className: 'short' }, 'Bater?'));

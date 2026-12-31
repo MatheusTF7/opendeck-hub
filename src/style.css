@@ -722,8 +722,9 @@ h1:focus { outline: none; }
 .counted-select .faces > span { width: var(--card-w); }
 .counted-actions { display: flex; gap: 4px; }
 .counted-actions button { min-height: 36px; padding: 2px 6px; font-size: 0.75rem; }
-.buraco .controls:has(.count-meld) { flex-wrap: wrap; }
 .table-announcement { position: absolute; z-index: 221; top: 50%; left: calc((100% - var(--side-w, 0px)) / 2); translate: -50% -50%; display: flex; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 12px 20px; text-align: center; overflow-wrap: anywhere; font-size: clamp(1.125rem, 3vw, 1.5rem); font-weight: 750; box-shadow: 0 6px 24px rgb(0 0 0 / 0.45); pointer-events: none; }
+/* O aviso da vez, na beira da mesa: `top` vem de baseTable.ts. */
+.table-announcement.turn { translate: -50% -100%; padding: 5px 14px; font-size: 1rem; }
 .turn-direction { --turn-rotation: 1turn; flex: none; width: 1.5em; }
 .turn-direction svg { display: block; width: 100%; }
 .turn-direction.counterclockwise { --turn-rotation: -1turn; }
@@ -741,9 +742,6 @@ h1:focus { outline: none; }
 .inspect nav .canasta small { padding: 0 5px; border-radius: 4px; background: #f7dc9a; color: #1f1603; }
 .inspect nav [aria-current='true'] { border-color: var(--team, var(--accent)); background: color-mix(in srgb, var(--team, var(--accent)) 22%, transparent); }
 
-/* Quatro botões na mesma linha: na compra, com "Posso bater?". */
-.buraco .controls:has(> :nth-child(4)) { gap: 6px; }
-.buraco .controls:has(> :nth-child(4)) button { padding-inline: 8px; }
 .controls .short { display: none; }
 @media (max-width: 399px), (max-height: 480px) {
   .controls .long { display: none; }
@@ -753,6 +751,7 @@ h1:focus { outline: none; }
   .wide .table-side { gap: 6px; }
   .wide .controls { gap: 5px; }
   .wide .controls button { min-height: 38px; font-size: 0.875rem; line-height: 1.1; }
+  .wide .controls .tool { padding-inline: 1px; font-size: 0.75rem; }
   .wide .score.players { gap: 2px 4px; }
   .wide .score.players .team { grid-template-columns: minmax(0, 1fr) auto; column-gap: 3px; padding-left: 3px; }
   .wide .score.players .team span { grid-column: 1; font-size: 0.75rem; }
@@ -767,8 +766,7 @@ h1:focus { outline: none; }
 .wide .controls .long { display: inline; }
 .wide .controls .short { display: none; }
 @media (max-width: 359px) {
-  .controls:has(> :nth-child(3)) { gap: 6px; }
-  .controls:has(> :nth-child(3)) button { padding-inline: 6px; font-size: 0.875rem; }
+  .controls:has(> :nth-child(3)) button { font-size: 0.8125rem; }
 }
 
 /* Rótulos sobre as cartas da mesa: tamanho do monte, do lixo e das mãos fechadas. */
@@ -803,15 +801,28 @@ h1:focus { outline: none; }
 }
 /* Na coluna, as ações ficam embaixo, perto do dedo. */
 .wide .prompt { position: static; margin-top: auto; padding: 0; font-size: 0.875rem; line-height: 1.25; pointer-events: auto; }
-.wide .controls { flex-direction: column; align-items: stretch; gap: 6px; }
-.wide .controls button { min-height: 42px; padding-inline: 6px; white-space: normal; }
+/* Uma ação por linha; as ferramentas dividem a última. */
+.wide .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.wide .controls > * { grid-column: 1 / -1; }
+.wide .controls button { max-width: none; min-height: 42px; }
+.wide .controls .tool { grid-column: auto; }
+@media (min-height: 481px) {
+  .wide .controls .tool { font-size: 0.8125rem; }
+}
+.wide .controls .tool:last-child:not(.tool ~ .tool) { grid-column: 1 / -1; }
 .wide .controls input { flex: none; width: 100%; max-width: none; }
 .prompt p { margin: 0; font-weight: 600; min-height: 1.4em; }
-.controls { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; }
+/* Uma linha só, com botões iguais: as ações primeiro, depois as ferramentas, que são discretas. */
+.controls { display: flex; align-items: stretch; justify-content: center; gap: 8px; width: 100%; }
+.controls button { flex: 1 1 0; min-width: 0; max-width: 180px; min-height: 48px; padding: 2px 6px; font-size: 0.9375rem; line-height: 1.15; }
+.controls:has(> :nth-child(4)) { gap: 6px; }
+.controls:has(> :nth-child(4)) button { padding-inline: 3px; font-size: 0.8125rem; }
+/* A mesma borda em todos, para as larguras serem iguais. */
+.controls .primary { border: 1px solid var(--accent); }
 .controls .secondary { background: var(--table-deep); }
-.controls button { padding-inline: 14px; white-space: nowrap; }
+.controls .tool { border-color: var(--line); color: var(--ink); }
 .controls > * { pointer-events: auto; }
-.controls input { flex: 1; max-width: 260px; min-width: 0; height: 44px; accent-color: var(--accent); }
+.controls input { flex: 2; max-width: 260px; min-width: 0; height: 44px; accent-color: var(--accent); }
 
 .table-scroll {
   height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
@@ -826,8 +837,7 @@ h1:focus { outline: none; }
   border-top: 1px solid var(--line);
   pointer-events: auto;
 }
-.below-hand .table-link { justify-self: start; }
-:is(.buraco, .below-hand) .controls { flex-wrap: wrap; }
+.below-hand .table-link { order: 1; border-color: transparent; background: none; }
 @media (orientation: portrait) {
   .buraco .prompt:not(.below-hand) { max-height: min(26dvh, 180px); overflow-y: auto; overscroll-behavior-y: contain; pointer-events: auto; }
 }
