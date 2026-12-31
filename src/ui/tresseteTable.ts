@@ -8,6 +8,7 @@ import {
   type TresseteEvent,
   type TresseteView,
 } from '../games/tressete/rules';
+import { tresseteNote } from '../games/notes';
 import { slotCenter, trickSlots } from './arenaLayout';
 import { turnPoint } from './camera';
 import { BaseTable, handKey, type Geometry } from './baseTable';
@@ -44,7 +45,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
   private cutPosition = 20;
 
   constructor(root: HTMLElement, port: TablePort<TresseteEvent, TresseteView, TresseteAction>) {
-    super(root, port, { id: 'tressete', actions: 'above' });
+    super(root, port, { id: 'tressete', actions: 'above', note: tresseteNote });
     preloadArt(buildDeck(defaultConfig.ranks));
     this.start();
   }
@@ -256,7 +257,11 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     const suit = lead && suitOf(lead.card);
     const hint = suit ? `naipe de ${SUIT_NAME[suit]} ${SUIT_SYMBOL[suit]}` : 'comece a vaza';
     this.status.textContent = `${whose}: ${hint}`;
-    this.controls.append(this.concealed ? this.revealButton() : this.tool('Organizar', () => this.organize()));
+    if (this.concealed) this.controls.append(this.revealButton());
+    else this.controls.append(
+      this.tool('Ver vazas', () => this.plays.open()),
+      this.tool('Organizar', () => this.organize()),
+    );
   }
 
   private showResult(): void {

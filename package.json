@@ -14,7 +14,8 @@
     "deploy": "npm run build:web && wrangler deploy",
     "preview": "vite preview --configLoader runner",
     "android": "npm run build && cap sync android && cd android && .\\gradlew assembleDebug",
-    "test": "vitest run",
+    "test": "node scripts/test.mjs",
+    "test:browser": "node e2e/run.mjs",
     "build:pages": "npm run check && vite build --configLoader runner --mode pages --outDir dist-web",
     "deploy:pages": "npm run build:pages && gh-pages -d dist-web --nojekyll"
   },

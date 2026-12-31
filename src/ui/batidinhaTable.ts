@@ -9,6 +9,7 @@ import type {
   RoundResult,
 } from '../games/batidinha/rules';
 import { readSaved, writeSaved } from '../net/storage';
+import { batidinhaNote } from '../games/notes';
 import { pairPiles, SLOT_LABEL, slotCenter } from './arenaLayout';
 import { BaseTable, handKey, type Geometry } from './baseTable';
 import { preloadArt } from './cardArt';
@@ -40,7 +41,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
   private focusing = readSaved(FOCUS_KEY) !== 'off';
 
   constructor(root: HTMLElement, port: TablePort<BatidinhaEvent, BatidinhaView, BatidinhaAction>) {
-    super(root, port, { id: 'batidinha', actions: 'above' });
+    super(root, port, { id: 'batidinha', actions: 'above', note: batidinhaNote });
     const focus = checkField('Destacar a carta recém-comprada', FOCUS_KEY, (on) => {
       this.focusing = on;
       writeSaved(FOCUS_KEY, on ? 'on' : 'off');

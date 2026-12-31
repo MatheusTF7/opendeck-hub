@@ -7,6 +7,7 @@ import { playCpu } from '../games/cpu';
 import { cpuLevel, type CpuLevels } from '../games/cpuDifficulty';
 import { readSaved, writeSaved } from '../net/storage';
 import type { GameChoice } from './choices';
+import { recordMatch } from './records';
 import type { AnyPort } from './table';
 
 /** Partida local, com CPU ou passando o aparelho de mão em mão. */
@@ -70,8 +71,10 @@ export function localPort(session: Session, onExit: () => void, { temporary = fa
   };
   const saveProgress = () => {
     if (temporary) return;
-    if (match.isOver) clearSession();
-    else saveSession(session);
+    if (match.isOver) {
+      clearSession();
+      recordMatch(match.gameId, match.viewFor(0), names, humanSeat === undefined ? names.map((_, seat) => seat) : [humanSeat]);
+    } else saveSession(session);
   };
   return {
     seat: humanSeat ?? null,

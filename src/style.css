@@ -146,6 +146,21 @@ h1:focus { outline: none; }
 .resumes { display: grid; gap: 10px; }
 .resumes:not(:has(> :not([hidden]))) { display: none; }
 .scenario-list { display: grid; gap: 10px; }
+.scenarios-link { display: grid; gap: 10px; }
+@media (min-width: 640px) { .scenarios-link { grid-template-columns: 1fr 1fr; } }
+.history-list { display: grid; gap: 18px; }
+.history-list table { width: 100%; border-collapse: collapse; }
+.history-list caption, .history-list h2 { margin: 0; padding-bottom: 4px; font-size: 1.125rem; font-weight: 700; text-align: left; }
+.history-list :is(th, td) { padding: 8px 0; border-bottom: 1px solid var(--line); text-align: right; font-weight: 500; font-variant-numeric: tabular-nums; }
+.history-list th:first-child { text-align: left; }
+.history-list thead { color: var(--soft); font-size: 0.8125rem; }
+.history-list ol, .plays { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.history-list li { display: grid; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.history-list li small { color: var(--soft); }
+.plays li { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.plays .mark { color: var(--accent); font-weight: 650; }
+.plays .faces { --card-w: 46px; }
+.plays figcaption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
 .scenario-list h2 { margin: 0; font-size: 1.125rem; }
 .you-button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 8px 0 14px; border: 0; border-radius: 22px; background: var(--panel); font-weight: 650; }
 .you-button img { width: 22px; height: 31px; border-radius: 3px; }

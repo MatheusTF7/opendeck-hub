@@ -17,6 +17,7 @@ import {
   type TeamResult,
 } from '../games/buraco/rules';
 import { readSaved, writeSaved } from '../net/storage';
+import { buracoNote } from '../games/notes';
 import { BaseTable, handKey, type Geometry, type HandDrop } from './baseTable';
 import { arenaBuracoPiles, arenaBuracoSlots } from './arenaLayout';
 import { BuracoInspector, meldName } from './buracoInspector';
@@ -137,7 +138,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private melded = new Set<Card>();
 
   constructor(root: HTMLElement, port: TablePort<BuracoEvent, BuracoView, BuracoAction>) {
-    super(root, port, { id: 'buraco', actions: 'below' });
+    super(root, port, { id: 'buraco', actions: 'below', note: buracoNote });
     this.board.classList.add('buraco');
     this.scoreBar.hidden = true;
     this.scoreBar.after(this.roundCounter, this.actionsLink);

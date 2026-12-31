@@ -13,6 +13,7 @@ import { ownCode, WebHost } from './net/webHost';
 import { cpuPage, gamePage, localPage, rulesPage } from './ui/gamePages';
 import type { GameChoice } from './ui/choices';
 import { showDraw } from './ui/drawNotice';
+import { historyPage } from './ui/historyPage';
 import { homePage } from './ui/home';
 import { setUpInstall } from './ui/install';
 import { joinPage } from './ui/joinPage';
@@ -56,6 +57,8 @@ function draw(screen: Screen): Page {
       return cpuPage(screen.game, goBack, () => navigation.go({ at: 'rules', game: screen.game }), startLocal);
     case 'scenarios':
       return scenariosPage(goBack, startScenario);
+    case 'history':
+      return historyPage(goBack);
     case 'join':
       return joinPage({ hasCodes: HAS_SIGNAL, onBack: goBack, onInvite: accept });
     case 'you':
@@ -80,6 +83,7 @@ function home(): Page {
     canInstall: isSite,
     onGame: (game) => navigation.go({ at: 'game', game }),
     onScenarios: () => navigation.go({ at: 'scenarios' }),
+    onHistory: () => navigation.go({ at: 'history' }),
     onYou: () => navigation.go({ at: 'you' }),
     // O app só hospeda; no PC há uma sala só, sem nada para ler ou digitar.
     ...(!inApp && { onJoin: isSite ? () => navigation.go({ at: 'join' }) : () => joinLanRoom() }),

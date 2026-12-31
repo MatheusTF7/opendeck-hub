@@ -1,4 +1,5 @@
 import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
+import { outcomeOf } from '../games/outcome';
 import { savedName, type HostLink, type LinkHandlers } from '../net/client';
 import type { LinkLog } from '../net/linkLog';
 import type { ClientMessage, HostMessage, RoomInfo } from '../net/protocol';
@@ -9,6 +10,7 @@ import { showDraw } from './drawNotice';
 import { Lobby } from './lobby';
 import { notice } from './notice';
 import { openQrInvite } from './qrInvite';
+import { recordMatch } from './records';
 import type { AnyPort, GameTable } from './table';
 import { tableOf } from './tables';
 import { keepScreenOn } from './wakeLock';
@@ -138,10 +140,17 @@ export class NetworkGame {
         else this.openTable();
         this.announceDraw();
         return;
-      case 'update':
+      case 'update': {
+        const { game } = this.room!;
+        const ended = !outcomeOf(game, this.view) && outcomeOf(game, message.view);
         this.view = message.view;
+        if (ended) {
+          const { names } = this.port();
+          recordMatch(game, message.view, names, names.map((_, seat) => seat));
+        }
         this.listener?.(message);
         return;
+      }
       case 'skipDeal':
         this.table?.skipDeal();
         return;

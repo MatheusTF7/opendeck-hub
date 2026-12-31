@@ -1,6 +1,7 @@
 import type { Card } from '../core/cards';
 import { RuleError, type SeatUpdate, type SeatView } from '../core/match';
 import type { Direction, Seat } from '../core/table';
+import type { PlayNote } from '../games/notes';
 import { readSaved, writeSaved } from '../net/storage';
 import { seatsOnTable } from './camera';
 import { backUrl, hasReducedHand } from './cardArt';
@@ -9,6 +10,8 @@ import { deckKey, deckPlacements, type DeckPose } from './deck';
 import { h, wait } from './dom';
 import { currentHandStyle, layoutHand } from './handLayout';
 import { notice } from './notice';
+import { playLog } from './playLog';
+import { linkCard } from './shell';
 import { CardScene, createFront, MOVE_MS, type Placement, type Point } from './scene';
 import type { GameTable, TablePort } from './table';
 import { TableCamera, type Stand, type Tilted } from './tableCamera';
@@ -92,11 +95,13 @@ export interface HandDrop {
 }
 
 /** O que muda de um jogo para outro ao montar a mesa. */
-export interface TableOptions {
+export interface TableOptions<Event> {
   /** O `id` do jogo: separa as opções que cada jogo guarda. */
   id: string;
   /** Onde ficam as ações, com a tela em pé, até a pessoa escolher. */
   actions: 'below' | 'above';
+  /** Como cada jogada aparece em "Últimas jogadas"; null se não aparece. */
+  note(event: Event, name: (seat: Seat) => string): PlayNote | null;
 }
 
 interface HandLook {
@@ -189,6 +194,8 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   /** Uma carta de uma pilha ou de um jogo da mesa, a caminho da mão, e a figura que segue o dedo. */
   private sourceDrag: { id: string; at: Point } | null = null;
   private readonly sourceGhost = h('div', { className: 'card source-ghost', hidden: true, ariaHidden: 'true' });
+  private readonly noteOf: TableOptions<Event>['note'];
+  protected readonly plays = playLog();
   private geometry: Geometry | null = null;
   private handStyle = currentHandStyle();
   /** Ação enviada ao host, ainda sem resposta. */
@@ -217,8 +224,9 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
   protected constructor(
     root: HTMLElement,
     protected port: TablePort<Event, View, Action>,
-    { id, actions }: TableOptions,
+    { id, actions, note }: TableOptions<Event>,
   ) {
+    this.noteOf = note;
     const saved = readSaved('table-view');
     this.tableView = TABLE_VIEWS.find((view) => view === saved) ?? TABLE_VIEWS[0];
     const actionsKey = `${id}-actions-position`;
@@ -259,7 +267,12 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
       h('div', { role: 'status' }, this.announcement),
       this.dialog,
       menu.dialog,
+      this.plays.dialog,
     );
+    menu.page.querySelector('header')!.after(linkCard('Últimas jogadas', 'O que cada um fez desde que a mesa foi aberta', () => {
+      menu.dialog.close();
+      this.plays.open();
+    }));
     camera.attach(this.board);
     this.actionsArrow.ariaLabel = 'Mostrar ações abaixo da mão';
     this.prompt.prepend(this.tableLink);
@@ -436,6 +449,7 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     while (this.queue.length > 0 && !this.closed) {
       const skip = this.queue.length > MAX_BACKLOG;
       const update = skip ? this.queue.at(-1)! : this.queue.shift()!;
+      for (const { events } of skip ? this.queue : [update]) this.record(events);
       if (skip) this.queue = [];
       if (skip || update.events.length === 0) this.jumpTo(update.view);
       else {
@@ -459,6 +473,10 @@ export abstract class BaseTable<Event, View extends CardView, Action> implements
     this.refresh();
     this.announceWaiting(next);
     this.port.ready?.(next);
+  }
+
+  private record(events: readonly Event[]): void {
+    for (const event of events) this.plays.add(this.noteOf(event, (seat) => this.name(seat)));
   }
 
   protected refresh(): void {

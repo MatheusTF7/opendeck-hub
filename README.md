@@ -10,6 +10,7 @@ npm run web       # o site completo no PC, com salas hospedadas pelo navegador (
 npm run deploy    # publica o serviço de apresentação na Cloudflare
 npm run host      # hospeda partidas em rede pelo PC (porta 5180)
 npm test
+npm run test:browser   # joga em cada visualização, no Chrome instalado (aceita um filtro: -- tressete)
 npm run android   # gera o APK de teste do app Android
 npm run build     # versão para o PC e o app (dist); a do site é build:web (dist-web)
 ```
@@ -36,7 +37,8 @@ Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), ent
 2. Inclua o módulo na lista de `src/games/index.ts`.
 3. Crie a mesa, estendendo `BaseTable`, e registre em `src/ui/tables.ts`.
    As cinco visualizações já vêm prontas: em `place`, passe as cartas da mesa por `onCloth` e as mãos por `seatHands`. Para arrastar, ligue `sortable` e defina `dropArea` e `drop` (da mão para a mesa) e `dragSource` (de uma pilha para a mão).
-4. Dê a ele uma capa (cor, cartas e uma frase) em `src/ui/covers.ts`.
+4. Diga como cada jogada aparece em **Últimas jogadas** (`src/games/notes.ts`) e quem venceu, para o histórico (`src/games/outcome.ts`).
+5. Dê a ele uma capa (cor, cartas e uma frase) em `src/ui/covers.ts`.
 
 A sala, a página do jogo, a reconexão e a partida salva funcionam sem mudanças.
 
@@ -46,7 +48,10 @@ Vale para todos os jogos:
 
 - **Visualizações**: o botão no alto alterna entre 2D, Clássica, 3D, 2.5D e Arena. Em 3D, arraste o fundo para girar e inclinar, e use dois dedos ou a roda do mouse para aproximar. A escolha vale para todos os jogos, só naquele aparelho.
 - **Arrastar**: mude a ordem da mão, jogue ou descarte levando a carta até a mesa, e compre trazendo a carta da pilha para a mão. Tocar continua funcionando.
+- **Últimas jogadas**: no menu ☰, o que cada um fez desde que a mesa foi aberta. No tressete, **Ver vazas** abre a mesma lista, com quem jogou cada carta.
 - **Menu ☰**: tamanho das cartas, forma da mão, baralho, mãos dos outros e posição das ações com a tela em pé (acima ou abaixo da mão; cada jogo guarda a sua).
+
+Na tela inicial, **Histórico** mostra as partidas terminadas e as vitórias de cada um, só daquele aparelho, e **Cenários de jogo** abre mesas preparadas dos três jogos.
 
 ## Embaralhar e dar as cartas
 

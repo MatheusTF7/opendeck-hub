@@ -1,6 +1,6 @@
 /** As telas fora da mesa. `playing` é a sala ou a partida, que cuidam da própria tela. */
 export type Screen =
-  | { at: 'home' | 'join' | 'you' | 'playing' | 'scenarios' }
+  | { at: 'home' | 'join' | 'you' | 'playing' | 'scenarios' | 'history' }
   | { at: 'game' | 'rules' | 'local' | 'cpu'; game: string };
 
 /** Uma tela pronta para entrar na página. */

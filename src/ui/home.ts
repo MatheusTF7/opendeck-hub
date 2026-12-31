@@ -17,12 +17,13 @@ interface HomeOptions {
   canInstall: boolean;
   onGame(gameId: string): void;
   onScenarios(): void;
+  onHistory(): void;
   onYou(): void;
   /** Sem isto, este aparelho só pode criar salas. */
   onJoin?: () => void;
 }
 
-export function homePage({ unfinished, canInstall, onGame, onScenarios, onYou, onJoin }: HomeOptions): Page {
+export function homePage({ unfinished, canInstall, onGame, onScenarios, onHistory, onYou, onJoin }: HomeOptions): Page {
   const poster = ([id, cover]: [string, Cover]) => {
     const game = findGame(id)!;
     const element = h(
@@ -62,6 +63,7 @@ export function homePage({ unfinished, canInstall, onGame, onScenarios, onYou, o
     h('div', { className: 'posters' }, ...Object.entries(covers).map(poster)),
     h('div', { className: 'scenarios-link' },
       linkCard('Cenários de jogo', 'Mesas preparadas para testar regras e visualização', onScenarios),
+      linkCard('Histórico', 'Partidas terminadas e vitórias neste aparelho', onHistory),
     ),
     ...(onJoin ? [h('footer', {}, action('Entrar em uma sala', onJoin, 'main', 'scan'))] : []),
   );
