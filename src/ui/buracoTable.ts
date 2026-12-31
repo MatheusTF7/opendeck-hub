@@ -17,11 +17,10 @@ import {
   type TeamResult,
 } from '../games/buraco/rules';
 import { readSaved, writeSaved } from '../net/storage';
-import { BaseTable, handKey, type Frame, type Geometry, type HandDrop, type TableView } from './baseTable';
+import { BaseTable, handKey, type Geometry, type HandDrop } from './baseTable';
 import { arenaBuracoPiles, arenaBuracoSlots } from './arenaLayout';
 import { BuracoInspector, meldName } from './buracoInspector';
 import {
-  cameraOver,
   chooseMeldStyle,
   currentMeldStyle,
   fitMelds,
@@ -33,21 +32,15 @@ import {
   MELD_STYLES,
   OUTSIDE_LARGEST,
   outsideLayout,
-  START_ANGLE,
-  tablePlan,
   tailOf,
-  TILT,
-  turnPoint,
-  type Camera,
-  type CameraAngle,
   type Field,
   type LaidPiles,
   type TableLayout,
 } from './buracoLayout';
-import { backUrl, preloadArt } from './cardArt';
+import { preloadArt } from './cardArt';
 import { deckKey } from './deck';
 import { h } from './dom';
-import { cardName, cardText, createFront, MOVE_MS, trackDrag, type Placement, type Point } from './scene';
+import { cardName, cardText, createFront, trackDrag, type Placement, type Point } from './scene';
 import type { TablePort } from './table';
 import type { Rect } from './tableFrame';
 import { checkField, optionsField } from './tableMenu';
@@ -70,34 +63,6 @@ const CANASTA_INDICATORS = [
   { id: 'label', label: 'Texto', about: 'Mostra Limpa ou Suja junto ao jogo' },
   { id: 'none', label: 'Sem destaque', about: 'O tipo fica disponível ao abrir o jogo' },
 ] as const;
-const ACTIONS_INSET = 22;
-/** Espaço dos botões da câmera: uma linha em cima da mesa ou, deitado, uma coluna ao lado dela. */
-const CAMERA_ROOM = 50;
-/** O que aparece da espessura do tampo, abaixo dele. */
-const SLAB_ROOM = 12;
-const ACTIONS_KEY = 'buraco-actions-position';
-const turnIcon = (mirrored: boolean) =>
-  `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${mirrored ? ' style="scale: -1 1"' : ''}>` +
-  '<path d="M4 9c2-3 5-4.5 8.5-4.5A8 8 0 1 1 5 16M4 4v5h5"/></svg>';
-const RESET_VIEW_ICON =
-  '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
-  '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>';
-const zoomIcon = (closer: boolean) =>
-  '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">' +
-  `<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5M7 10h6${closer ? 'm-3-3v6' : ''}"/></svg>`;
-const MAX_ZOOM = 3;
-const ZOOM_STEP = 1.25;
-/** Quanto a mesa gira e inclina para cada px que o dedo anda, em graus. */
-const YAW_SPEED = 0.45;
-const TILT_SPEED = 0.2;
-/** Quanto o dedo anda até deixar de ser um toque. */
-const TURN_START = 8;
-/** As cartas se viram para quem olha um pouco depois do meio do caminho, para não irem e voltarem. */
-const FACE_AT = 52;
-/** Fatias que formam a espessura do tampo, em px abaixo dele. */
-const SLABS = [18, 15, 12, 9, 6, 3];
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-
 /** A parte da mesa onde ficam os jogos de alguém. A cor é da dupla, igual em todos os aparelhos. */
 function createZone() {
   const title = h('b');
@@ -127,31 +92,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private piles: LaidPiles | null = null;
   private readonly tags = h('div', { className: 'tags' });
   private readonly roundCounter = h('span', { className: 'round-counter' });
-  private readonly pileGhost = h('div', { className: 'card pile-ghost', hidden: true, ariaHidden: 'true' });
-  private pileDrag: { id: string; at: Point; meld?: number } | null = null;
-  private readonly scrollView = h('div', { className: 'buraco-scroll' });
-  private readonly tableStatus = h('div', { className: 'buraco-turn-status', hidden: true });
-  private readonly scrollResize = new ResizeObserver(() => void this.layout(0));
-  private readonly actionsLink = this.button('Ações ↓', () => this.prompt.scrollIntoView({ block: 'end' }), 'exit');
-  private readonly actionsArrow = this.button('⌄', () => this.prompt.scrollIntoView({ block: 'nearest' }), 'actions-arrow');
-  private readonly tableLink = this.button('Voltar à mesa ↑', () => this.scrollView.scrollTo({ top: 0 }), 'secondary table-link');
-  private actionsBelow = readSaved(ACTIONS_KEY) !== 'above';
+  private readonly actionsLink = this.button('Ações ↓', () => this.showActions(), 'exit actions-link');
   private readonly zones = [createZone(), createZone()] as const;
   private readonly previewCards = h('div', { className: 'faces' });
   private readonly preview = h('aside', { className: 'meld-preview', hidden: true },
     h('b', {}, 'Jogo em formação'), this.previewCards);
   private readonly countingShelf = h('section', { className: 'counted-melds', ariaLabel: 'Batidas separadas', hidden: true });
   private reviewingRound = false;
-  /** Tudo o que se inclina em terceira pessoa. */
-  private readonly world = h('div', { className: 'world' });
-  private readonly cameraFrame = h('div', { className: 'camera-frame' });
-  /** O que fica sob as cartas e sobre elas; em terceira pessoa, sempre de frente para quem olha. */
-  private readonly under = h('div', { className: 'facing' });
-  private readonly over = h('div', { className: 'facing over' });
-  private readonly slabs = SLABS.map(() => h('div', { className: 'slab' }));
-  /** Em terceira pessoa, a mão de quem joga fica fora da mesa, de frente. */
-  private readonly held = this.createScene();
-  private moveMs = MOVE_MS;
   /** Um botão por jogo da mesa, por cima das cartas dele. */
   private readonly meldButtons: HTMLButtonElement[] = [];
   private readonly meldLayer = h('div', { className: 'meld-layer' });
@@ -165,32 +112,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     }, 'secondary'),
   );
   private meldsShown = 0;
+  /** O jogo que está sendo arrastado de volta para a mão. */
+  private draggedMeld: number | null = null;
   private meldStyle = currentMeldStyle();
   private canastaIndicator = CANASTA_INDICATORS.find(({ id }) => id === readSaved(CANASTA_KEY))?.id ?? 'border';
   private focusing = readSaved(FOCUS_KEY) !== 'off';
   private showPreview = readSaved(PREVIEW_KEY) !== 'off';
   private countingHelp = readSaved(COUNTING_KEY) !== 'off';
-  private angle: CameraAngle = this.startAngle;
-  private zoom = 1;
-  private pan: Point = { x: 0, y: 0 };
-  /** Para que lado as cartas estão viradas, em quartos de volta da mesa. */
-  private facing = 0;
-  private stand: { area: Rect; clip: Rect; plan: Rect; camera: Camera } | null = null;
-  /** A mesa está sendo girada com o dedo: o toque que termina o gesto não vale. */
-  private turning = false;
-  private spin = 0;
-  private moving: ReturnType<typeof setTimeout> | undefined;
-  private readonly cameraEvents = new AbortController();
-  private readonly cameraPointers = new Map<number, Point>();
-  private readonly turnButtons = h(
-    'div',
-    { className: 'turns' },
-    this.cameraButton('Girar a mesa para a esquerda', turnIcon(false), () => this.turnTo(-1)),
-    this.cameraButton('Afastar a mesa', zoomIcon(false), () => this.zoomAt(this.zoom / ZOOM_STEP)),
-    this.cameraButton('Restaurar posição inicial da mesa', RESET_VIEW_ICON, () => this.restoreCamera()),
-    this.cameraButton('Aproximar a mesa', zoomIcon(true), () => this.zoomAt(this.zoom * ZOOM_STEP)),
-    this.cameraButton('Girar a mesa para a direita', turnIcon(true), () => this.turnTo(1)),
-  );
+  private readonly gestures = new AbortController();
   private readonly inspector = new BuracoInspector(() => ({
     view: this.view,
     hand: this.concealed ? [] : this.ownHand(),
@@ -208,39 +137,23 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private melded = new Set<Card>();
 
   constructor(root: HTMLElement, port: TablePort<BuracoEvent, BuracoView, BuracoAction>) {
-    super(root, port, ['overhead', 'classic', 'outside', 'fixed', 'arena']);
+    super(root, port, { id: 'buraco', actions: 'below' });
     this.board.classList.add('buraco');
     this.scoreBar.hidden = true;
-    this.actionsLink.classList.add('actions-link');
-    this.actionsArrow.ariaLabel = 'Mostrar ações abaixo da mão';
     this.scoreBar.after(this.roundCounter, this.actionsLink);
     this.bar.classList.add('compact');
-    this.scrollView.append(this.board);
-    root.replaceChildren(this.scrollView);
-    this.scrollResize.observe(this.scrollView);
-    this.prompt.prepend(this.tableLink);
-    this.placeActions();
-    this.scene.element.before(this.cameraFrame);
-    this.under.append(...this.zones.map(({ element }) => element), ...this.plates);
-    this.over.append(this.meldLayer, this.tags);
-    this.cameraFrame.append(...this.slabs, this.world);
-    this.world.append(this.surface, this.under, this.arenaSlotLayer, this.scene.element, this.over);
-    this.held.element.classList.add('held');
-    this.cameraFrame.after(this.held.element, this.turnButtons);
-    this.listenTurns();
+    this.camera.under.prepend(...this.zones.map(({ element }) => element));
+    this.camera.over.append(this.meldLayer, this.tags);
     this.menu.button.classList.add('last');
     this.addOptions();
     this.prompt.append(h('div', { className: 'hand-melds' }, this.preview, this.countingShelf));
-    this.board.append(this.tableStatus, this.meldActions, this.pileGhost, this.actionsArrow, this.inspector.dialog);
+    this.board.append(this.meldActions, this.inspector.dialog);
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
   }
 
   override close(): void {
-    this.scrollResize.disconnect();
-    this.cameraEvents.abort();
-    cancelAnimationFrame(this.spin);
-    clearTimeout(this.moving);
+    this.gestures.abort();
     super.close();
   }
 
@@ -266,15 +179,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     });
     counting.input.checked = this.countingHelp;
     extras.append(
-      optionsField('Posição das ações', 'actions-position', [
-        { id: 'below', label: 'Abaixo da mão', about: 'Role para acessar os comandos' },
-        { id: 'above', label: 'Acima da mão', about: 'Comandos junto da mesa' },
-      ], this.actionsBelow ? 'below' : 'above', (position) => {
-        this.actionsBelow = position === 'below';
-        writeSaved(ACTIONS_KEY, position);
-        this.placeActions();
-        void this.layout(0);
-      }),
       optionsField('Jogos na mesa', 'meld-style', MELD_STYLES, this.meldStyle, (style) => {
         chooseMeldStyle(style);
         this.meldStyle = style;
@@ -302,28 +206,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     );
   }
 
-  /** Abaixo da mão só com a tela em pé: deitada, as ações têm a coluna delas. */
-  private get actionsUnder(): boolean {
-    return this.actionsBelow && !this.wide;
-  }
-
-  private placeActions(): void {
-    const under = this.actionsUnder;
-    this.actionsLink.hidden = !under;
-    this.actionsArrow.hidden = !under;
-    this.tableLink.hidden = !under;
-    this.prompt.classList.toggle('below-hand', under);
-    if (under) this.board.after(this.prompt);
-    else this.side.append(this.prompt);
-    // Com as ações fora da tela, o aviso da vez fica no alto da mesa.
-    this.tableStatus.hidden = !under;
-    if (under) this.tableStatus.append(this.error.element, this.status);
-    else this.controls.before(this.error.element, this.status);
-  }
-
-  protected override setWide(wide: boolean): void {
-    super.setWide(wide);
-    this.placeActions();
+  protected override placeActions(): void {
+    super.placeActions();
+    this.actionsLink.hidden = !this.actionsUnder;
   }
 
   get isOver(): boolean {
@@ -375,7 +260,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   protected reset(): void {
-    this.clearPileDrag();
     this.picked = [];
     this.selectedSeparated = null;
     this.selectedTableMeld = null;
@@ -396,7 +280,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   // ---- Animações ----
 
   protected async play(events: BuracoEvent[]): Promise<void> {
-    this.clearPileDrag();
     this.selectedTableMeld = null;
     this.meldActions.hidden = true;
     this.source = null;
@@ -745,18 +628,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   /** Encerrar uma tentativa de sair exige um clique explícito na ação com aviso. */
   protected override dropArea(): Rect | null {
     if (!this.myTurn || this.view.phase !== 'play' || this.attempt !== null || this.picked.length > 1) return null;
-    const { x, y, width, height } = this.piles!.pileRect;
-    if (!this.stand) return { x, y, width, height };
-    // Na mesa inclinada, o retângulo da tela que contém o lixo.
-    const { camera, clip } = this.stand;
-    const corners = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]] as const;
-    const seen = corners.map(([left, top]) => camera.project(this.onTable({ x: left, y: top })));
-    const [xs, ys] = [seen.map((point) => point.x), seen.map((point) => point.y)];
-    const left = Math.max(Math.min(...xs), clip.x);
-    const top = Math.max(Math.min(...ys), clip.y);
-    const right = Math.min(Math.max(...xs), clip.x + clip.width);
-    const bottom = Math.min(Math.max(...ys), clip.y + clip.height);
-    return left < right && top < bottom ? { x: left, y: top, width: right - left, height: bottom - top } : null;
+    return this.camera.areaOnScreen(this.piles!.pileRect);
   }
 
   protected override drop(card: Card): void {
@@ -784,7 +656,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const bounds = element.getBoundingClientRect();
     const point = { x: at.x + left, y: at.y + top };
     if (point.x < bounds.left || point.x > bounds.right || point.y < bounds.top || point.y > bounds.bottom) return null;
-    const clip = this.stand?.clip;
+    const clip = this.camera.stand?.clip;
     if (clip && (at.x < clip.x || at.x > clip.x + clip.width || at.y < clip.y || at.y > clip.y + clip.height)) return null;
     return { x: bounds.left - left, y: bounds.top - top, width: bounds.width, height: bounds.height };
   }
@@ -818,29 +690,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.showSourceDrag(id, at, this.piles.scale, card);
   }
 
-  private showSourceDrag(id: string, at: Point, scale: number, card?: Card, meld?: number): void {
-    if (this.pileDrag?.id !== id) {
-      this.pileGhost.replaceChildren(card ? createFront(card) : h('span', { className: 'side' },
-        h('img', { src: backUrl(), alt: '', draggable: false })));
-      const width = this.scene.element.style.getPropertyValue('--card-w');
-      this.pileGhost.style.setProperty('--card-w', width);
-    }
-    this.pileDrag = { id, at, ...(meld !== undefined && { meld }) };
-    this.pileGhost.hidden = false;
-    this.pileGhost.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -65%) scale(${scale})`;
-  }
-
-  private clearPileDrag(): void {
-    this.pileDrag = null;
-    this.pileGhost.hidden = true;
-  }
-
   protected override releaseSource(dropped: boolean, geometry: Geometry): void {
-    const drag = this.pileDrag;
-    this.clearPileDrag();
+    const { draggedMeld } = this;
+    this.draggedMeld = null;
+    const drag = this.takeSourceDrag();
     if (!dropped || !drag || this.busy || this.awaiting || this.concealed || !this.myTurn) return;
-    if (drag.meld !== undefined) {
-      if (!this.outsideHand(geometry, drag.at)) this.liftMeld(drag.meld);
+    if (draggedMeld !== null) {
+      if (!this.outsideHand(geometry, drag.at)) this.liftMeld(draggedMeld);
       return;
     }
     if (this.view.phase !== 'draw') return;
@@ -974,211 +830,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return layMeld([...cards, ...chosen], rules) !== null;
   }
 
-  private get outside(): boolean {
-    return this.rotatable || this.tableView === 'fixed';
-  }
-
-  private get startAngle(): CameraAngle {
-    return this.tableView === 'fixed' ? START_ANGLE.fixed : START_ANGLE.outside;
-  }
-
-  private get overhead(): boolean {
-    return this.tableView === 'overhead';
-  }
-
-  private get rotatable(): boolean {
-    return this.tableView === 'outside';
-  }
-
-  protected override tableViewChanged(previous: TableView): number {
-    this.clearPileDrag();
-    if (!this.outside && previous !== 'outside' && previous !== 'fixed') return 0;
-    cancelAnimationFrame(this.spin);
-    clearTimeout(this.moving);
-    this.cameraPointers.clear();
-    this.turning = false;
-    this.board.classList.remove('moving', 'turning');
-    this.angle = this.startAngle;
-    this.zoom = 1;
-    this.pan = { x: 0, y: 0 };
-    this.facing = 0;
-    if (!this.outside || reducedMotion.matches) return 0;
-    this.board.classList.add('moving');
-    this.moving = setTimeout(() => this.board.classList.remove('moving'), 550);
-    return 500;
-  }
-
-  // ---- Terceira pessoa ----
-
-  private cameraButton(label: string, icon: string, onclick: () => void): HTMLButtonElement {
-    return h('button', { className: 'exit', type: 'button', ariaLabel: label, title: label, innerHTML: icon, onclick });
-  }
-
-  private boardPoint(event: MouseEvent): Point {
-    const { left, top } = this.board.getBoundingClientRect();
-    return { x: event.clientX - left, y: event.clientY - top };
-  }
-
-  /** Um dedo gira e inclina; dois aproximam e deslocam. A mão tem o próprio arraste. */
-  private listenTurns(): void {
-    const { signal } = this.cameraEvents;
-    const pointers = this.cameraPointers;
-    let start: (Point & CameraAngle) | null = null;
-    let pinching = false;
-    this.board.addEventListener('pointerdown', (event) => {
-      const target = event.target as Element;
-      if (!this.rotatable || event.button !== 0 || pointers.size >= 2) return;
-      if (!(target === this.board || this.cameraFrame.contains(target))) return;
-      if (target.closest('[data-tap], .meld, .see-pile, .pile-discard')) return;
-      const point = this.boardPoint(event);
-      if (pointers.size === 0) {
-        cancelAnimationFrame(this.spin);
-        this.turning = false;
-        pinching = false;
-        start = { ...point, ...this.angle };
-      }
-      pointers.set(event.pointerId, point);
-      if (pointers.size === 2) {
-        pinching = true;
-        this.turning = true;
-        this.board.classList.add('turning');
-        this.board.classList.remove('moving');
-      }
-    }, { signal });
-    window.addEventListener('pointermove', (event) => {
-      const before = pointers.get(event.pointerId);
-      if (!before) return;
-      const point = this.boardPoint(event);
-      pointers.set(event.pointerId, point);
-      if (pointers.size === 2) {
-        const other = [...pointers].find(([id]) => id !== event.pointerId)![1];
-        const distance = Math.hypot(before.x - other.x, before.y - other.y);
-        const nextDistance = Math.hypot(point.x - other.x, point.y - other.y);
-        this.zoomAt(
-          this.zoom * (nextDistance / Math.max(distance, 1)),
-          { x: (before.x + other.x) / 2, y: (before.y + other.y) / 2 },
-          { x: (point.x + other.x) / 2, y: (point.y + other.y) / 2 },
-        );
-      } else if (start && !pinching) {
-        const [dx, dy] = [point.x - start.x, point.y - start.y];
-        this.turning ||= Math.hypot(dx, dy) > TURN_START;
-        if (this.turning) this.look(start.yaw - dx * YAW_SPEED, start.tilt - dy * TILT_SPEED);
-      }
-    }, { signal });
-    const end = (event: PointerEvent) => {
-      if (!pointers.delete(event.pointerId) || pointers.size > 0) return;
-      // O clique deste gesto ainda vem depois.
-      setTimeout(() => {
-        if (pointers.size > 0) return;
-        this.turning = false;
-        this.board.classList.remove('turning');
-      });
-    };
-    window.addEventListener('pointerup', end, { signal });
-    window.addEventListener('pointercancel', end, { signal });
-    this.cameraFrame.addEventListener('wheel', (event) => {
-      if (!this.rotatable || event.deltaY === 0 || (this.actionsBelow && !event.ctrlKey)) return;
-      event.preventDefault();
-      cancelAnimationFrame(this.spin);
-      this.board.classList.remove('turning', 'moving');
-      const delta = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
-      this.zoomAt(this.zoom * Math.exp(-Math.max(-80, Math.min(delta, 80)) * 0.008), this.boardPoint(event));
-    }, { passive: false, signal });
-    this.board.addEventListener('click', (event) => {
-      const target = event.target as Element;
-      if (this.turning && (target === this.board || this.cameraFrame.contains(target))) event.stopPropagation();
-    }, { capture: true, signal });
-  }
-
-  private zoomAt(value: number, from?: Point, to = from): void {
-    if (!this.rotatable || !this.stand) return;
-    const zoom = Math.min(Math.max(1, value), MAX_ZOOM);
-    const { x, y, width, height } = this.stand.area;
-    const center = { x: x + width / 2, y: y + height / 2 };
-    const anchor = from ?? center;
-    const next = to ?? anchor;
-    const ratio = zoom / this.zoom;
-    this.pan = {
-      x: next.x - center.x - (anchor.x - center.x - this.pan.x) * ratio,
-      y: next.y - center.y - (anchor.y - center.y - this.pan.y) * ratio,
-    };
-    this.zoom = zoom;
-    this.aim();
-  }
-
-  /** Gira até o próximo lado da mesa. */
-  private turnTo(quarters: number): void {
-    const { yaw, tilt } = this.angle;
-    this.moveCamera((Math.round(yaw / 90) + quarters) * 90, tilt);
-  }
-
-  private restoreCamera(): void {
-    this.zoomAt(1);
-    // Remove as voltas completas para o retorno seguir pelo caminho mais curto.
-    const turns = Math.round(this.angle.yaw / 360);
-    this.angle = { ...this.angle, yaw: this.angle.yaw - turns * 360 };
-    this.facing -= turns * 4;
-    this.moveCamera(0, TILT.start);
-  }
-
-  private moveCamera(yaw: number, tilt: number): void {
-    cancelAnimationFrame(this.spin);
-    const from = this.angle;
-    if (reducedMotion.matches || (from.yaw === yaw && from.tilt === tilt)) {
-      this.look(yaw, tilt);
-      this.board.classList.remove('turning');
-      return;
-    }
-    const began = performance.now();
-    const step = (now: number) => {
-      if (this.closed || !this.rotatable) return;
-      const part = Math.min(Math.max((now - began) / 500, 0), 1);
-      const ease = 1 - (1 - part) ** 3;
-      this.look(from.yaw + (yaw - from.yaw) * ease, from.tilt + (tilt - from.tilt) * ease);
-      if (part < 1) this.spin = requestAnimationFrame(step);
-      else this.board.classList.remove('turning');
-    };
-    this.spin = requestAnimationFrame(step);
-  }
-
-  private look(yaw: number, tilt: number): void {
-    if (!this.stand || !this.rotatable) return;
-    this.angle = { yaw, tilt: Math.min(Math.max(tilt, TILT.min), TILT.max) };
-    this.board.classList.add('turning');
-    this.board.classList.remove('moving');
-    if (Math.abs(yaw - this.facing * 90) > FACE_AT) {
-      this.facing = Math.round(yaw / 90);
-      void this.layout(300);
-    } else this.aim();
-  }
-
-  /** Põe a mesa no ângulo atual. */
-  private aim(): void {
-    const { stand } = this;
-    const { style } = this.world;
-    if (stand) {
-      stand.camera = cameraOver(stand.area, stand.plan, this.angle, this.zoom, this.pan);
-      this.pan = stand.camera.pan;
-      style.transformOrigin = stand.camera.origin;
-      this.slabs.forEach((slab, i) => {
-        // A origem conta a partir do canto da própria fatia.
-        slab.style.transformOrigin = '50% 50%';
-        slab.style.transform = stand.camera.transform(SLABS[i]!);
-      });
-    }
-    style.transform = stand ? stand.camera.transform() : 'none';
-    for (const layer of [this.under, this.over]) {
-      layer.style.transform = stand ? `rotate(${-90 * this.facing}deg)` : 'none';
-      if (stand) layer.style.transformOrigin = stand.camera.origin;
-    }
-    this.positionMeldActions();
-  }
-
-  /** De uma posição vista de frente para o lugar dela no tampo. */
-  protected override onTable(point: Point): Point {
-    return this.stand ? turnPoint(point, this.stand.plan, -this.facing) : point;
-  }
-
   // ---- Textos e controles ----
 
   private teamName(team: Team): string {
@@ -1245,6 +896,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.send({ type: 'pickUp', meld });
   }
 
+  protected override tableAimed(): void {
+    this.positionMeldActions();
+  }
+
   private positionMeldActions(): void {
     const { selectedTableMeld, selectedMeldAnchor: anchor, meldActions } = this;
     if (selectedTableMeld === null || !anchor || !this.canLiftAttempt) {
@@ -1253,7 +908,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     }
     const board = this.board.getBoundingClientRect();
     const target = anchor.getBoundingClientRect();
-    const clip = this.stand?.clip ?? { x: 0, y: 0, width: board.width, height: board.height };
+    const clip = this.camera.stand?.clip ?? { x: 0, y: 0, width: board.width, height: board.height };
     const left = Math.max(target.left - board.left, clip.x);
     const right = Math.min(target.right - board.left, clip.x + clip.width);
     const top = Math.max(target.top - board.top, clip.y);
@@ -1476,46 +1131,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   // ---- Posições ----
 
-  protected override layout(ms = MOVE_MS): Promise<void> {
-    this.moveMs = ms;
-    // Fora da tela não há medidas.
-    if (this.board.clientWidth === 0) return Promise.resolve();
-    if (!this.outside || this.deck) void this.held.render([], 0);
-    return super.layout(ms);
-  }
-
-  /** Em pé, a vista de cima cresce com os jogos e rola; a tela é o que aparece dela. */
-  protected override get viewport() {
-    return { width: this.board.clientWidth, height: this.scrollView.clientHeight };
-  }
-
-  protected override get tableTop(): number {
-    const status = this.actionsUnder ? this.tableStatus.offsetHeight : 0;
-    return this.bar.offsetTop + this.bar.offsetHeight + status + 4;
-  }
-
-  protected override get promptHeight(): number {
-    return this.actionsUnder ? 4 : super.promptHeight;
-  }
-
-  protected override get handInset(): number {
-    return super.handInset + (this.actionsUnder ? ACTIONS_INSET : 0);
-  }
-
   protected override measure(): Geometry {
     const { view, outside, overhead } = this;
-    const { classList } = this.board;
-    classList.toggle('outside', outside);
-    classList.toggle('rotatable', this.rotatable);
-    classList.toggle('overhead', overhead);
     this.board.style.removeProperty('height');
     const frame = this.frame();
     const { width, height, cardWidth } = frame;
-    this.held.setCardWidth(cardWidth);
     // Ao abrir a mesa, tudo já aparece no lugar; só as mudanças seguintes são animadas.
-    classList.toggle('settled', this.table !== null);
-    const stand = (this.stand = outside ? this.standTable(frame) : null);
-    if (!stand) this.cameraFrame.style.clipPath = '';
+    this.board.classList.toggle('settled', this.table !== null);
+    const stand = this.standTable(frame);
     const area = stand?.area ?? frame.area;
     const sizes = (team: Team) => view.melds[team]!.map(({ cards }) => cards.length);
     const content = {
@@ -1523,17 +1146,14 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     };
     const hands = this.showOtherHands;
     const table = (this.table = stand
-      ? outsideLayout(stand.plan, cardWidth, content, hands, this.facing)
+      ? outsideLayout(stand.plan, cardWidth, content, hands, this.camera.facing)
       : overhead && !this.wide
         ? growingLayout(area, cardWidth, content, hands, this.canastaIndicator === 'label')
         : flatLayout(area, cardWidth, content, hands, this.wide && !overhead));
     this.piles = this.arena
       ? arenaBuracoPiles(table.piles, cardWidth, view.pile.length, view.closedPile, view.mortos.some((count) => count > 0))
       : layPiles(table.piles, cardWidth, view.pile.length, view.mortoCount > 0, view.closedPile);
-    this.aim();
-    this.turnButtons.hidden = !this.rotatable;
-    this.turnButtons.style.top = `${frame.area.y}px`;
-    this.slabs.forEach((slab) => this.position(slab, table.surface));
+    this.camera.aim();
     this.zones.forEach(({ element }, i) => {
       element.hidden = false;
       this.position(element, (i === 0 ? table.ours : table.opponents).rect);
@@ -1543,36 +1163,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return this.withSeats({
       ...frame, height: height + grown, hand: { x: width / 2, y: frame.hand.y + grown },
     }, table.surface, table.seats);
-  }
-
-  /** Enquadra a mesa inclinada no espaço que sobra dos botões da câmera. */
-  private standTable({ width, height, area: whole }: Frame): NonNullable<typeof this.stand> {
-    const [aside, above] = !this.rotatable ? [0, 0] : this.wide ? [CAMERA_ROOM, 0] : [0, CAMERA_ROOM];
-    const area = {
-      x: whole.x + aside, y: whole.y + above,
-      width: whole.width - aside, height: Math.max(whole.height - above - SLAB_ROOM, 40),
-    };
-    const clip = { x: 0, y: whole.y - 4, width, height: whole.height + 8 };
-    const plan = tablePlan(area, !this.rotatable);
-    const right = this.board.clientWidth - width;
-    this.cameraFrame.style.clipPath = `inset(${clip.y}px ${right}px ${Math.max(height - clip.y - clip.height, 0)}px 0)`;
-    return { area, clip, plan, camera: cameraOver(area, plan, this.angle) };
-  }
-
-  /** A mão de quem joga fica só na área exclusiva, mesmo quando está escondida. */
-  private holdOwn(hands: readonly Placement[]): Placement[] {
-    const { seat, handCounts } = this.view;
-    const backs = new Set(Array.from({ length: handCounts[seat]! }, (_, i) => handKey(seat, i)));
-    const mine: Placement[] = [];
-    const others: Placement[] = [];
-    for (const placement of hands) {
-      const group = placement.card !== null || backs.has(placement.key) ? mine : others;
-      group.push(placement);
-    }
-    // As que ainda estão sendo dadas só chegam à mão no fim.
-    const dealing = mine.some(({ delay }) => delay !== undefined);
-    void this.held.render(dealing ? [] : mine, this.moveMs);
-    return others;
   }
 
   protected place(geometry: Geometry): Placement[] {
@@ -1613,7 +1203,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         const from = incoming.origin;
         const point = incoming.origins?.get(pose.from as Card) ?? from;
         const onTable = this.onTable(point);
-        const start = this.stand && incoming.seat === view.seat ? this.stand.camera.project(onTable) : onTable;
+        const start = incoming.seat === view.seat ? this.camera.onScreen(point) : onTable;
         pose.enter = { ...start, scale: from.scale };
         if (!this.outside) pose.delay = Math.min(incoming.keys.indexOf(pose.from), 10) * 18;
       }
@@ -1630,16 +1220,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       }
       return pose;
     });
-    const placements = this.outside
-      ? [
-          ...table.map((placement) => ({
-            ...placement,
-            ...this.onTable(placement),
-            rotation: (placement.rotation ?? 0) - 90 * this.facing,
-          })),
-          ...this.holdOwn(hands),
-        ]
-      : [...table, ...hands];
+    const placements = [...this.onCloth(table), ...this.seatHands(hands)];
     this.meldButtons.slice(this.meldsShown).forEach((button) => button.remove());
     this.positionMeldActions();
     this.lastKeys = placements.map((placement) => placement.key);
@@ -1753,8 +1334,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       dragged = false;
       trackDrag(event, () => this.board.getBoundingClientRect(), (at) => {
         dragged = true;
-        if (this.canLiftAttempt) this.showSourceDrag(`meld-${index}`, at, scale, meld.cards[0], index);
-      }, (dropped) => this.releaseWithGeometry(dropped), this.cameraEvents.signal);
+        if (!this.canLiftAttempt) return;
+        this.draggedMeld = index;
+        this.showSourceDrag(`meld-${index}`, at, scale, meld.cards[0]);
+      }, (dropped) => this.releaseWithGeometry(dropped), this.gestures.signal);
     } : null;
     button.onclick = () => {
       if (!dragged) this.tapMeld(team, index);

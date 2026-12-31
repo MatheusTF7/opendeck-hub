@@ -562,12 +562,12 @@ h1:focus { outline: none; }
 
 .surface { position: absolute; top: 0; left: 0; border: 1px solid var(--line); border-radius: 34px; background: color-mix(in srgb, var(--table-deep) 45%, var(--table)); }
 
-/* Buraco: uma zona própria e uma zona compartilhada pelos adversários. */
 .team-0 { --team: var(--team-0); --field: var(--field-0); }
 .team-1 { --team: var(--team-1); --field: var(--field-1); }
 .team-2 { --team: var(--team-2); --field: var(--field-2); }
+/* Buraco: uma zona própria e uma zona compartilhada pelos adversários. */
 .world { position: absolute; inset: 0; }
-.buraco.moving .world { transition: transform 0.5s; }
+.moving .world { transition: transform 0.5s; }
 .zone { position: absolute; top: 0; left: 0; overflow: hidden; border-radius: 12px; background: var(--field); }
 /* Girando, a mesa e as zonas acompanham o dedo, sem atraso. */
 .buraco.settled:not(.turning, .outside) :is(.zone, .surface) { transition: translate 0.32s, width 0.32s, height 0.32s; }
@@ -654,8 +654,9 @@ h1:focus { outline: none; }
 .arena-slot span { position: absolute; inset: auto 3px 1px; overflow: hidden; color: #dfebe6; font-size: 0.68rem; line-height: 16px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .arena-slot.available span { color: var(--arena-gold); }
 .arena :is(.scene, .world) { z-index: 1; }
-.arena:not(.buraco) .scene { pointer-events: none; }
-.arena:not(.buraco) .scene .card { pointer-events: auto; }
+/* A cena cobre a mesa inteira: sem isto, ficaria por cima dos botões acima da mão. */
+.arena :is(.scene, .world) { pointer-events: none; }
+.arena .scene .card { pointer-events: auto; }
 .arena .zone { border: 1px solid color-mix(in srgb, var(--team) 55%, transparent); border-radius: 12px; background: color-mix(in srgb, var(--team) 10%, #13382e); }
 .arena .zone.active { background: color-mix(in srgb, var(--team) 18%, #13382e); }
 .arena .zone b { color: color-mix(in srgb, var(--team) 62%, white); }
@@ -674,7 +675,7 @@ h1:focus { outline: none; }
 .board.rotatable .camera-frame { touch-action: none; cursor: grab; }
 .board.turning { cursor: grabbing; }
 .outside .over { z-index: 200; }
-.buraco.outside .surface { border: 0; border-radius: 46px; background: #3c2a22; }
+.outside .surface { border: 0; border-radius: 46px; background: #3c2a22; }
 .outside .surface::after { content: ''; position: absolute; inset: 9px; border-radius: 37px; background: radial-gradient(#23705a, #174b3e); box-shadow: inset 0 0 14px rgb(0 0 0 / 0.45); }
 .slab { position: absolute; top: 0; left: 0; border-radius: 46px; background: #231713; pointer-events: none; animation: appear 0.3s 0.3s backwards; }
 .slab:not(.slab ~ .slab) { box-shadow: 0 0 50px 10px rgb(0 0 0 / 0.5); }
@@ -812,12 +813,12 @@ h1:focus { outline: none; }
 .controls > * { pointer-events: auto; }
 .controls input { flex: 1; max-width: 260px; min-width: 0; height: 44px; accent-color: var(--accent); }
 
-.buraco-scroll {
+.table-scroll {
   height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
-.buraco-scroll .below-hand {
+.table-scroll .below-hand {
   position: relative;
   inset: auto;
   padding: 12px 16px 20px;
@@ -826,13 +827,13 @@ h1:focus { outline: none; }
   pointer-events: auto;
 }
 .below-hand .table-link { justify-self: start; }
-.buraco-scroll .controls { flex-wrap: wrap; }
+:is(.buraco, .below-hand) .controls { flex-wrap: wrap; }
 @media (orientation: portrait) {
   .buraco .prompt:not(.below-hand) { max-height: min(26dvh, 180px); overflow-y: auto; overscroll-behavior-y: contain; pointer-events: auto; }
 }
 .round-counter { margin-right: auto; }
 .table-bar .actions-link { width: auto; padding-inline: 8px; white-space: nowrap; }
-.buraco.overhead .surface { border: 3px solid #76512f; background: radial-gradient(ellipse at center, #23604c, #133e34); }
+.overhead .surface { border: 3px solid #76512f; background: radial-gradient(ellipse at center, #23604c, #133e34); }
 .buraco.overhead .zone { border: 1px solid color-mix(in srgb, var(--team) 32%, transparent); border-radius: 12px; background: rgb(12 42 35 / 0.7); }
 .buraco.overhead .zone.active { border-color: color-mix(in srgb, var(--team) 65%, transparent); }
 .actions-arrow {
@@ -853,12 +854,12 @@ h1:focus { outline: none; }
   font-size: 1.2rem;
   line-height: 1;
 }
-.buraco-turn-status { position: absolute; top: 58px; inset-inline: 12px; z-index: 210; font-size: 0.875rem; pointer-events: none; }
-.buraco-turn-status p { margin: 0; min-height: 1.4em; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.buraco-turn-status .action-notice { padding: 4px 8px; background: var(--table-deep); pointer-events: auto; }
-.buraco.own-turn .buraco-turn-status > p { color: var(--accent); }
-.buraco .pile-ghost { z-index: 219; pointer-events: none; }
-.pile-ghost .side > img { width: 100%; height: 100%; }
+.turn-status { position: absolute; top: 58px; inset-inline: 12px; z-index: 210; font-size: 0.875rem; pointer-events: none; }
+.turn-status p { margin: 0; min-height: 1.4em; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.turn-status .action-notice { padding: 4px 8px; background: var(--table-deep); pointer-events: auto; }
+.own-turn .turn-status > p { color: var(--accent); }
+.source-ghost { z-index: 219; pointer-events: none; }
+.source-ghost .side > img { width: 100%; height: 100%; }
 
 .result {
   width: min(420px, calc(100vw - 32px));

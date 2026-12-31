@@ -9,15 +9,28 @@ import {
   type TresseteView,
 } from '../games/tressete/rules';
 import { slotCenter, trickSlots } from './arenaLayout';
+import { turnPoint } from './camera';
 import { BaseTable, handKey, type Geometry } from './baseTable';
 import { preloadArt } from './cardArt';
 import { h } from './dom';
 import { SUIT_NAME, SUIT_SYMBOL, type Placement, type Point } from './scene';
 import type { TablePort } from './table';
+import type { Rect } from './tableFrame';
 
 const wonKey = (team: Team, index: number) => `won-${team}-${index}`;
 /** As cartas da mesa crescem até isto em relação às da mão, quando sobra espaço. */
 const LARGEST = 1.5;
+const ORIGIN: Rect = { x: 0, y: 0, width: 0, height: 0 };
+/** O menor retângulo com todos dentro. */
+function around(rects: readonly Rect[]): Rect {
+  const x = Math.min(...rects.map((rect) => rect.x));
+  const y = Math.min(...rects.map((rect) => rect.y));
+  return {
+    x, y,
+    width: Math.max(...rects.map((rect) => rect.x + rect.width)) - x,
+    height: Math.max(...rects.map((rect) => rect.y + rect.height)) - y,
+  };
+}
 const THIRDS = ['', ' e ⅓', ' e ⅔'];
 
 export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, TresseteAction> {
@@ -31,7 +44,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
   private cutPosition = 20;
 
   constructor(root: HTMLElement, port: TablePort<TresseteEvent, TresseteView, TresseteAction>) {
-    super(root, port);
+    super(root, port, { id: 'tressete', actions: 'above' });
     preloadArt(buildDeck(defaultConfig.ranks));
     this.start();
   }
@@ -82,6 +95,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
   // ---- Sequências de animação ----
 
   private async shuffle(): Promise<void> {
+    this.orders.clear();
     // Em rede, outra pessoa pode ter tocado em "Próxima mão".
     this.dialog.close();
     this.drawTable();
@@ -132,9 +146,7 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
     // Fora da vez, a mão não responde.
     if (this.view.playable.length === 0) return;
     if (!this.view.playable.includes(card)) {
-      this.scene.shake(card);
-      const lead = this.trick[0];
-      if (lead) this.status.textContent = `Você tem ${SUIT_NAME[suitOf(lead.card)]}: siga o naipe`;
+      this.refuse(card);
       return;
     }
     if (this.selected === card) {
@@ -142,8 +154,32 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
       return;
     }
     this.selected = card;
-    this.status.textContent = 'Toque de novo para jogar';
+    this.status.textContent = 'Toque de novo ou arraste para jogar';
     void this.layout();
+  }
+
+  // ---- Arrastar ----
+
+  protected override readonly dropLabels = { idle: 'Jogar aqui', over: 'Solte para jogar' };
+
+  protected override get sortable(): boolean {
+    return true;
+  }
+
+  protected override dropArea(geometry: Geometry, card: Card): Rect | null {
+    return this.view.playable.includes(card) ? this.camera.areaOnScreen(this.trickLayout(geometry).area) : null;
+  }
+
+  protected override drop(card: Card): void {
+    this.send({ type: 'play', card });
+  }
+
+  /** Na vez, uma carta que não segue o naipe. */
+  protected override refuse(card: Card): void {
+    if (this.view.playable.length === 0) return;
+    this.shake(card);
+    const lead = this.trick[0];
+    if (lead) this.status.textContent = `Você tem ${SUIT_NAME[suitOf(lead.card)]}: siga o naipe`;
   }
 
   // ---- Textos e controles ----
@@ -251,17 +287,21 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
 
   // ---- Posições ----
 
-  protected place(geometry: Geometry): Placement[] {
-    const { center, inner, cardWidth, cardHeight } = geometry;
-    const placements = [
-      ...this.wonPlacements(geometry),
-      ...this.hands(geometry, {
-        look: (card) => ({ look: this.lookOf(card), raise: card === this.selected ? 0.18 : 0 }),
-      }),
-    ];
+  /** O tamanho das cartas da vaza e a parte da mesa que ela ocupa. */
+  private trickLayout({ center, inner, cardWidth, cardHeight }: Geometry) {
     const arena = this.arena ? trickSlots(inner, cardWidth, LARGEST) : null;
     // Em cruz, a vaza ocupa 2,4 cartas de largura e pouco menos de 2 de altura.
     const scale = arena?.scale ?? Math.min(LARGEST, inner.width / (cardWidth * 2.6), inner.height / (cardHeight * 2.1));
+    const [width, height] = [Math.min(cardWidth * scale * 2.6, inner.width), Math.min(cardHeight * scale * 2, inner.height)];
+    const cross: Rect = { x: center.x - width / 2, y: center.y - height / 2, width, height };
+    return { arena, scale, area: arena ? around(Object.values(arena.slots)) : cross };
+  }
+
+  protected place(geometry: Geometry): Placement[] {
+    const { center, cardWidth, cardHeight } = geometry;
+    const { arena, scale } = this.trickLayout(geometry);
+    const table = this.wonPlacements(geometry);
+    const trick: Placement[] = [];
     const spread: Point[] = [
       { x: 0, y: cardHeight * 0.42 * scale },
       { x: cardWidth * 0.7 * scale, y: 0 },
@@ -274,36 +314,45 @@ export class TresseteTable extends BaseTable<TresseteEvent, TresseteView, Tresse
       active: seat === this.trickWinner,
     })));
     this.trick.forEach(({ seat, card }, i) => {
-      const side = this.sideOf(seat);
+      const side = this.camera.seenSide(this.sideOf(seat));
       const at = this.gathering ? { x: i * 2, y: i * -2 } : spread[side]!;
       const point = arena && !this.gathering
         ? slotCenter(arena.slots[side])
         : { x: center.x + at.x, y: center.y + at.y };
-      placements.push({
+      trick.push({
         key: card,
         // A carta sai da ponta da mão fechada de quem jogou.
         from: handKey(seat, this.view.handCounts[seat]!),
+        ...(seat === this.view.seat && { enter: this.fromOwnEdge(scale) }),
         card,
         ...point,
         rotation: arena ? 0 : [2, -5, -3, 4][side]!,
         scale: scale * (seat === this.trickWinner && !arena ? 1.1 : 1),
       });
     });
-    return placements;
+    const hands = this.hands(geometry, {
+      look: (card) => ({ look: this.lookOf(card), raise: card === this.selected ? 0.18 : 0 }),
+    });
+    const [below, cards, played] = [this.onCloth(table), this.seatHands(hands), this.onCloth(trick)];
+    // A carta jogada passa por cima da mão; a arrastada, por cima da vaza.
+    return this.carrying ? [...below, ...played, ...cards] : [...below, ...cards, ...played];
   }
 
   /**
    * Vazas ganhas, em dois montes, em cantos opostos da mesa: perto de quem está em frente e à direita
    * de quem joga. O de quem joga fica junto do parceiro, que em mesa de 2 não existe: aí é o da direita.
    */
-  private wonPlacements({ inner, cardWidth, cardHeight }: Geometry): Placement[] {
+  private wonPlacements({ inner, center, cardWidth, cardHeight }: Geometry): Placement[] {
     const scale = 0.5;
     const [x, y] = [cardWidth * scale * 0.7, cardHeight * scale * 0.65];
     return ([0, 1] as const).flatMap((team) => {
       const across = (teamOf(this.view.seat) === team) === (this.seats === 4);
-      const pile = across
-        ? { x: inner.x + x, y: inner.y + y }
-        : { x: inner.x + inner.width - x, y: inner.y + inner.height - y };
+      // Com a mesa girada, cada monte continua no próprio canto do tampo.
+      const corner = turnPoint(across ? { x: -1, y: -1 } : { x: 1, y: 1 }, ORIGIN, this.camera.facing);
+      const pile = {
+        x: center.x + corner.x * (inner.width / 2 - x),
+        y: center.y + corner.y * (inner.height / 2 - y),
+      };
       const count = this.won[team] * this.seats;
       return Array.from({ length: count }, (_, i): Placement => ({
         key: wonKey(team, i),

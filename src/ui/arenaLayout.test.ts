@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { arenaBuracoPiles, arenaBuracoSlots, trickSlots } from './arenaLayout';
+import { arenaBuracoPiles, arenaBuracoSlots, pairPiles, trickSlots } from './arenaLayout';
+import { turnPoint } from './camera';
 import type { Rect } from './tableFrame';
 
 function expectInside(outer: Rect, inner: Rect) {
@@ -54,4 +55,27 @@ test.each([
   expect(slots[3].x).toBeLessThan(slots[0].x);
   expect(slots[1].x).toBeGreaterThan(slots[0].x);
   expect(slots[2].y).toBeLessThan(slots[0].y);
+});
+
+test('as duas pilhas cabem e continuam no mesmo lugar do tampo quando a mesa gira', () => {
+  const area = { x: 10, y: 20, width: 340, height: 240 };
+  const center = { x: 180, y: 140 };
+  const start = pairPiles(area, 70, { largest: 1.5, label: 18 });
+  expect(start.first.x).toBeLessThan(start.second.x);
+  for (const turn of [-1, 0, 1, 2, 3, 4]) {
+    const seen = turn % 2 === 0 ? area : { x: 60, y: -30, width: 240, height: 340 };
+    const { first, second } = pairPiles(seen, 70, { largest: 1.5, label: 18, turn });
+    for (const { x, y, width, height } of [first, second]) {
+      expect(x).toBeGreaterThanOrEqual(seen.x);
+      expect(y).toBeGreaterThanOrEqual(seen.y);
+      expect(x + width).toBeLessThanOrEqual(seen.x + seen.width);
+      expect(y + height).toBeLessThanOrEqual(seen.y + seen.height);
+    }
+    const apart = Math.abs(first.x - second.x) >= first.width || Math.abs(first.y - second.y) >= first.height;
+    expect(apart).toBe(true);
+    // Desfeita a rotação, a primeira fica sempre à esquerda da segunda.
+    const back = turnPoint({ x: first.x + first.width / 2, y: first.y + first.height / 2 }, seen, -turn);
+    expect(back.x).toBeLessThan(center.x);
+    expect(back.y).toBeCloseTo(center.y);
+  }
 });

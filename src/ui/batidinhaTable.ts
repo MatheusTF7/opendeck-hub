@@ -8,20 +8,24 @@ import type {
   BatidinhaView,
   RoundResult,
 } from '../games/batidinha/rules';
-import { SLOT_LABEL, slotCenter } from './arenaLayout';
+import { readSaved, writeSaved } from '../net/storage';
+import { pairPiles, SLOT_LABEL, slotCenter } from './arenaLayout';
 import { BaseTable, handKey, type Geometry } from './baseTable';
 import { preloadArt } from './cardArt';
 import { deckKey } from './deck';
 import { h } from './dom';
-import { cardText, type Placement } from './scene';
+import { cardName, cardText, type Placement, type Point } from './scene';
 import type { TablePort } from './table';
 import type { Rect } from './tableFrame';
+import { checkField } from './tableMenu';
 
 const STOCK_TAP = 'stock';
 /** O monte tem até 104 cartas, mas só estas são desenhadas. */
 const STOCK_SHOWN = 14;
 /** As cartas da mesa crescem até isto em relação às da mão, quando sobra espaço. */
 const LARGEST = 1.5;
+/** Destaca a carta recém-comprada. Só vale neste aparelho. */
+const FOCUS_KEY = 'batidinha-focus';
 const stockKey = (index: number) => `stock-${index}`;
 
 export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, BatidinhaAction> {
@@ -29,10 +33,21 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
   private drawn: { seat: Seat; key: string } | null = null;
   /** Quem acabou de descartar ou bater: as cartas saem da mão dele. */
   private source: Seat | null = null;
+  private pileScale = 1;
   private lastKeys: string[] = [];
+  /** A carta que quem joga comprou nesta vez. */
+  private received: Card | null = null;
+  private focusing = readSaved(FOCUS_KEY) !== 'off';
 
   constructor(root: HTMLElement, port: TablePort<BatidinhaEvent, BatidinhaView, BatidinhaAction>) {
-    super(root, port);
+    super(root, port, { id: 'batidinha', actions: 'above' });
+    const focus = checkField('Destacar a carta recém-comprada', FOCUS_KEY, (on) => {
+      this.focusing = on;
+      writeSaved(FOCUS_KEY, on ? 'on' : 'off');
+      void this.layout();
+    });
+    focus.input.checked = this.focusing;
+    this.menu.extras.append(focus.field);
     preloadArt(buildDeck(RANKS));
     this.start();
   }
@@ -68,6 +83,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
   protected reset(): void {
     this.drawn = null;
     this.source = null;
+    this.received = null;
   }
 
   protected async play(events: BatidinhaEvent[]): Promise<void> {
@@ -85,6 +101,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
         case 'drew':
           this.drawn = { seat: event.seat, key: event.card ?? stockKey(this.view.stockCount) };
           if (event.from === 'stock') this.drawn.key = stockKey(this.view.stockCount);
+          this.received = event.seat === this.view.seat ? event.card : null;
           await this.layout(380);
           this.drawn = null;
           break;
@@ -137,13 +154,26 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     return true;
   }
 
-  protected override dropArea(geometry: Geometry): Rect | null {
-    if (!this.myTurn || this.view.phase !== 'discard') return null;
-    return this.piles(geometry).discard;
+  protected override dropArea(geometry: Geometry, card: Card): Rect | null {
+    if (!this.myTurn || this.view.phase !== 'discard' || card === this.view.taken) return null;
+    return this.camera.areaOnScreen(this.piles(geometry).discard);
   }
 
   protected override drop(card: Card): void {
     this.send({ type: 'discard', card });
+  }
+
+  protected override refuse(card: Card): void {
+    if (!this.myTurn || card !== this.view.taken) return;
+    this.shake(card);
+    this.status.textContent = 'Você não pode descartar nesta vez a carta que acabou de pegar';
+  }
+
+  /** A carta do monte ou a de cima do lixo também vai para a mão arrastada. */
+  protected override dragSource(id: string, at: Point): void {
+    if (!this.myTurn || this.view.phase !== 'draw') return;
+    if (id === STOCK_TAP) this.showSourceDrag(id, at, this.pileScale);
+    else if (id === this.view.discards.at(-1) && this.view.canTakeDiscard) this.showSourceDrag(id, at, this.pileScale, id);
   }
 
   private organize(): void {
@@ -163,8 +193,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
     const card = id as Card;
     if (phase !== 'discard' || !hand.includes(card)) return;
     if (card === taken) {
-      this.scene.shake(card);
-      this.status.textContent = 'Você não pode descartar nesta vez a carta que acabou de pegar';
+      this.refuse(card);
     } else if (this.selected === card) {
       this.send({ type: 'discard', card });
     } else {
@@ -327,30 +356,21 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
   }
 
   /** O monte e o descarte, lado a lado; com os jogos de quem bateu à mostra, na metade de cima. */
-  private piles({ inner, cardWidth, cardHeight }: Geometry): { scale: number; stock: Rect; discard: Rect } {
-    const room = this.showsMelds ? inner.height / 2 : inner.height;
-    const label = this.arena ? SLOT_LABEL : 0;
-    const gap = 8;
-    const scale = Math.min(
-      this.showsMelds ? 0.8 : LARGEST,
-      (inner.width - gap) / (cardWidth * 2.4),
-      (room - label - 8) / (cardHeight * 1.1),
-    );
-    const width = cardWidth * scale * 1.2;
-    const height = cardHeight * scale * 1.1 + label;
-    const x = inner.x + inner.width / 2;
-    const y = inner.y + (room - height) / 2;
-    return {
-      scale,
-      stock: { x: x - gap / 2 - width, y, width, height },
-      discard: { x: x + gap / 2, y, width, height },
-    };
+  private piles({ inner, cardWidth }: Geometry): { scale: number; stock: Rect; discard: Rect } {
+    const area = { ...inner, height: this.showsMelds ? inner.height / 2 : inner.height };
+    const { scale, first, second } = pairPiles(area, cardWidth, {
+      largest: this.showsMelds ? 0.8 : LARGEST,
+      label: this.arena ? SLOT_LABEL : 0,
+      turn: this.camera.facing,
+    });
+    return { scale, stock: first, discard: second };
   }
 
   protected place(geometry: Geometry): Placement[] {
     const { view, drawn, showsMelds } = this;
     const active = this.myTurn && !this.concealed && !this.busy;
     const { scale: pileScale, stock: stockRect, discard: discardRect } = this.piles(geometry);
+    this.pileScale = pileScale;
     const middle = (rect: Rect) => this.arena
       ? slotCenter(rect)
       : { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
@@ -380,6 +400,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
       placements.push({
         key: card,
         from: this.source === null ? undefined : handKey(this.source, view.handCounts[this.source]!),
+        ...(top && this.source === view.seat && { enter: this.fromOwnEdge(pileScale) }),
         card,
         ...discard,
         // Cada carta mantém a própria inclinação enquanto está na pilha.
@@ -389,23 +410,32 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
       });
     });
 
-    placements.push(
-      ...this.hands(geometry, {
-        look: (card) => ({
-          look: this.lookOf(card),
-          raise: card === this.selected ? 0.18 : 0,
-        }),
-        origin: (seat, index, card) => {
-          if (drawn?.seat !== seat) return undefined;
-          // Na própria mão a carta nova pode não ser a última; nas outras, não dá para saber.
-          const isNew = card ? card === view.hand.at(-1) : index === view.handCounts[seat]! - 1;
-          return isNew ? drawn.key : undefined;
-        },
+    const hands = this.hands(geometry, {
+      look: (card) => ({
+        look: this.lookOf(card),
+        raise: card === this.selected ? 0.18 : 0,
       }),
-    );
-    if (showsMelds) placements.push(...this.meldPlacements(geometry, view.last!));
-    this.lastKeys = placements.map((placement) => placement.key);
-    return placements;
+      origin: (seat, index, card) => {
+        if (drawn?.seat !== seat) return undefined;
+        // Na própria mão a carta nova pode não ser a última; nas outras, não dá para saber.
+        const isNew = card ? card === view.hand.at(-1) : index === view.handCounts[seat]! - 1;
+        return isNew ? drawn.key : undefined;
+      },
+    });
+    for (const pose of hands) {
+      // Com a mesa inclinada, a mão está em outra camada: a carta comprada entra de onde estava a pilha.
+      if (this.outside && drawn?.seat === view.seat && pose.from === drawn.key) {
+        pose.enter = { ...this.camera.onScreen(drawn.key === pose.card ? discard : stock), scale: pileScale };
+      }
+      if (this.focusing && pose.card && pose.card === this.received && this.myTurn && view.phase === 'discard') {
+        pose.mark = 'received';
+        pose.label = `${cardName(pose.card)}, recém-comprada`;
+      }
+    }
+    const melds = showsMelds ? this.meldPlacements(geometry, view.last!) : [];
+    const all = [...this.onCloth(placements), ...this.seatHands(hands), ...this.onCloth(melds)];
+    this.lastKeys = all.map((placement) => placement.key);
+    return all;
   }
 
   /** Os jogos de quem bateu, abertos na metade de baixo da mesa. */
@@ -424,6 +454,7 @@ export class BatidinhaTable extends BaseTable<BatidinhaEvent, BatidinhaView, Bat
       const placed = meld.map((card, i): Placement => ({
         key: card,
         from: handKey(last.winner, index++),
+        ...(last.winner === this.view.seat && { enter: this.fromOwnEdge(scale) }),
         card,
         x: x + i * step,
         y: inner.y + inner.height * 0.75,

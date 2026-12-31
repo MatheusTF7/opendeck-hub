@@ -62,3 +62,31 @@ export function arenaBuracoPiles(area: Rect, cardWidth: number, count: number, c
     pileRect: { ...discard, height: discard.height - SLOT_LABEL },
   };
 }
+
+/**
+ * Duas pilhas no meio da área: lado a lado ou, com a mesa girada de lado, uma sobre a outra. `turn` são
+ * os quartos de volta da mesa: cada pilha continua no mesmo lugar do tampo. `label` é a altura do nome.
+ */
+export function pairPiles(
+  { x, y, width, height }: Rect, cardWidth: number, { largest, label, turn = 0 }: { largest: number; label: number; turn?: number },
+): { scale: number; first: Rect; second: Rect } {
+  const cardHeight = cardWidth * 1.4;
+  const upright = turn % 2 !== 0;
+  const [across, down] = upright ? [1, 2] : [2, 1];
+  const scale = Math.max(0.1, Math.min(
+    largest,
+    (width - (across - 1) * GAP) / (cardWidth * 1.2 * across),
+    ((height - (down - 1) * GAP) / down - label - 4) / (cardHeight * 1.1),
+  ));
+  const pile = { width: cardWidth * scale * 1.2, height: cardHeight * scale * 1.1 + label };
+  const left = x + (width - across * pile.width - (across - 1) * GAP) / 2;
+  const top = y + (height - down * pile.height - (down - 1) * GAP) / 2;
+  const slots = [
+    { x: left, y: top, ...pile },
+    { x: left + (across - 1) * (pile.width + GAP), y: top + (down - 1) * (pile.height + GAP), ...pile },
+  ] as const;
+  // A meia volta, ou um quarto para o outro lado, troca as duas de posição.
+  const quarter = ((turn % 4) + 4) % 4;
+  const [first, second] = quarter < 2 ? slots : [slots[1], slots[0]];
+  return { scale, first, second };
+}

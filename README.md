@@ -18,7 +18,7 @@ npm run build     # versão para o PC e o app (dist); a do site é build:web (di
 
 - `src/core`: modos de dar as cartas (`deal.ts`), sorteios de lugares e de quem começa (`draw.ts`), cartas (um ou dois baralhos, com ou sem coringas), embaralhamento, vazas, trincas e sequências na mão (`melds.ts`), jogos baixados na mesa, com curinga (`laidMelds.ts`), e `Match`, a partida autoritativa. Não conhece tela nem rede.
 - `src/games`: um módulo por jogo, implementando `GameModule`; `index.ts` lista os jogos do hub.
-- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, distribuição e fila de animações), `tableFrame.ts` divide a tela e põe os jogadores em volta da mesa, igual em todo jogo e visualização (deitada, a mão fica embaixo, a mesa em cima e as ações em uma coluna ao lado), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` divide a mesa do buraco entre os jogadores e arruma os jogos baixados, `buracoInspector.ts` abre um jogo ou o lixo para ver de perto, e `handLayout.ts` cuida da mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) `lobby.ts` (a sala, com os lugares em volta da mesa) e `network.ts` (a conexão, entre a sala e a mesa).
+- `src/ui`: `CardScene` move e vira cartas, e `deck.ts` posiciona o monte (embaralhar, cortar), para qualquer jogo; `BaseTable` tem o que é igual em toda mesa (placar, nomes, avisos, mãos, arraste, visualizações, posição das ações, distribuição e fila de animações), `tableFrame.ts` divide a tela e põe os jogadores em volta da mesa, igual em todo jogo e visualização (deitada, a mão fica embaixo, a mesa em cima e as ações em uma coluna ao lado), `tableCamera.ts` inclina, gira e aproxima a mesa em 3D e 2.5D (as contas ficam em `camera.ts`), `TresseteTable`, `BatidinhaTable` e `BuracoTable` são as mesas (`buracoLayout.ts` divide a mesa do buraco entre os jogadores e arruma os jogos baixados, `buracoInspector.ts` abre um jogo ou o lixo para ver de perto, e `handLayout.ts` cuida da mão em leque; `tableMenu.ts` tem as opções de cada aparelho, como a forma da mão e a tela cheia), e `tables.ts` liga cada jogo à sua mesa. Fora da mesa, `navigation.ts` liga as telas ao histórico do navegador (o botão de voltar anda por elas), e cada tela é um arquivo: `home.ts`, `gamePages.ts` (jogo, regras e nomes), `joinPage.ts` (entrar em uma sala), `youPage.ts` (nome e cartas) `lobby.ts` (a sala, com os lugares em volta da mesa) e `network.ts` (a conexão, entre a sala e a mesa).
 - `src/net`: `Room` é a sala (lugares, partida, reconexão) e roda só no host, sem depender de Node; `HostClient` é a conexão de cada jogador, sobre um canal WebSocket (`pipe.ts`) ou WebRTC (`rtc.ts`, ou `qrLink.ts` quando a apresentação é por QR code, no formato de `qrSignal.ts`); `WebHost` hospeda a sala na página do anfitrião.
 - `signal`: serviço que apresenta os celulares uns aos outros (Cloudflare Worker). A partida não passa por ele.
 - `pwa`: o que torna o site instalável e disponível sem internet.
@@ -35,9 +35,18 @@ Cada lugar recebe só a própria visão da partida (`viewFor` e `eventFor`), ent
 1. Escreva as regras em `src/games/<jogo>/rules.ts`, como um `GameModule`. `seatOptions` diz quantos podem jogar; `partners`, se há duplas; e `settings`, o que se escolhe antes de começar (pontos, vidas, cartas na mão). Inclua nele `drawSettings` e use `firstDealer` no `setup`, para o jogo ter os sorteios.
 2. Inclua o módulo na lista de `src/games/index.ts`.
 3. Crie a mesa, estendendo `BaseTable`, e registre em `src/ui/tables.ts`.
+   As cinco visualizações já vêm prontas: em `place`, passe as cartas da mesa por `onCloth` e as mãos por `seatHands`. Para arrastar, ligue `sortable` e defina `dropArea` e `drop` (da mão para a mesa) e `dragSource` (de uma pilha para a mão).
 4. Dê a ele uma capa (cor, cartas e uma frase) em `src/ui/covers.ts`.
 
 A sala, a página do jogo, a reconexão e a partida salva funcionam sem mudanças.
+
+## Na mesa
+
+Vale para todos os jogos:
+
+- **Visualizações**: o botão no alto alterna entre 2D, Clássica, 3D, 2.5D e Arena. Em 3D, arraste o fundo para girar e inclinar, e use dois dedos ou a roda do mouse para aproximar. A escolha vale para todos os jogos, só naquele aparelho.
+- **Arrastar**: mude a ordem da mão, jogue ou descarte levando a carta até a mesa, e compre trazendo a carta da pilha para a mão. Tocar continua funcionando.
+- **Menu ☰**: tamanho das cartas, forma da mão, baralho, mãos dos outros e posição das ações com a tela em pé (acima ou abaixo da mão; cada jogo guarda a sua).
 
 ## Embaralhar e dar as cartas
 
@@ -180,7 +189,6 @@ O padrão é a variante do grupo: 15 cartas, sem mortos. Tudo o que está marcad
 Cada dupla, ou cada jogador em mesas de 2 e 3, tem uma cor, igual em todos os aparelhos. Deitado e no computador, os adversários ficam dos lados, e os seus jogos, no centro (com 2, um de cada lado). Em pé, eles ficam em cima, e você, embaixo.
 
 - **Ver de perto**: tocar em um jogo abre as cartas dele, os pontos, quanto falta para a canastra e o que ainda entra, a qualquer momento. Na própria vez, com uma carta escolhida que entra ali, o toque junta a carta. Toque no contador **Descarte** para ver as cartas visíveis na pilha.
-- **Mesa de fora**: o botão no canto mostra a mesa toda inclinada, com todos em volta. Serve só para olhar: para jogar, volte ao seu lugar.
 - No menu ☰, só para o próprio aparelho: jogos em **colunas ou linhas**, e **Destacar onde a carta escolhida entra**, que apaga os jogos em que ela não serve.
 
 ## Etapas

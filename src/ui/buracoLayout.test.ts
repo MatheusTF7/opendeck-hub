@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  cameraOver, fitMelds, flatLayout, flowMelds, FOOT, growingLayout, layPiles, outsideLayout, packMelds, START_ANGLE,
-  tablePlan, TAIL, tailOf, TILT, turnPoint, type MeldStyle, type TableLayout,
+  fitMelds, flatLayout, flowMelds, FOOT, growingLayout, layPiles, outsideLayout, packMelds, TAIL, tailOf,
+  type MeldStyle, type TableLayout,
 } from './buracoLayout';
+import { cameraOver, START_ANGLE, tablePlan, TILT, turnPoint } from './camera';
 import type { Rect } from './tableFrame';
 
 const expectInside = (area: Rect, { x, y, width, height }: Rect, about: string) => {
