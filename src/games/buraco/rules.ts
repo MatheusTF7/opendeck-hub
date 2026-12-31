@@ -77,7 +77,7 @@ export const defaultConfig: Omit<BuracoConfig, 'seats'> = {
     dirty: 100,
     aceToAce: 500,
     aceToAceDiamonds: 1000,
-    goingOut: 60,
+    goingOut: 50,
     goingOutAtOnce: 100,
     fall: 125,
   },
