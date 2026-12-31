@@ -17,7 +17,7 @@ export const WEIGHTS = {
   /** Ter um curinga guardado. */
   wild: 70,
   /** Com que pressa um curinga guardado perde valor quando alguém está perto de bater. */
-  hurry: 2.5,
+  hurry: 1.5,
   /** Duas cartas que pedem uma terceira. */
   pair: 9,
   /** O que o descarte dá aos adversários. */
@@ -34,13 +34,29 @@ export const WEIGHTS = {
   loose: 1.5,
   /** Cada carta sem uso custa uma vez para sair da mão. */
   slow: 3,
+  /** Quanto pesa morrer com jogos prontos na mão. */
+  caught: 3,
+  /** A chance de aproveitar uma carta que se sabe com o parceiro, e uma que se sabe com um adversário. */
+  shared: 0.8,
+  leaked: 0.12,
+  /** Uma carta solta que faz par com outra que o próximo pegou da pilha. */
+  bait: 15,
+  /** Quanto sobra do perigo de uma carta parecida com o que o próximo soltou. */
+  unwanted: 0.4,
   /** Pegar um morto. */
   morto: 90,
 };
 
 const { bonus } = defaultConfig;
-/** A chance de alguém bater antes da próxima vez, pelas cartas do adversário que tem menos. Em duplas. */
-const ENDINGS = [0.7, 0.7, 0.32, 0.3, 0.27, 0.26, 0.2, 0.13, 0.12, 0.12, 0.1, 0.07];
+/**
+ * A chance de outro jogador bater antes da próxima vez, pelas cartas do adversário que tem menos e,
+ * somada a ela, pelas do parceiro. Medido em 400 rodadas entre CPUs, em duplas; com o parceiro com duas ou
+ * três cartas há poucos casos, e o número é uma estimativa entre os vizinhos.
+ */
+const RIVAL_ENDS = [0.47, 0.47, 0.32, 0.32, 0.31, 0.3, 0.28, 0.26, 0.23, 0.16, 0.13, 0.1];
+const PARTNER_ENDS = [0.3, 0.3, 0.24, 0.14, 0.08, 0.05];
+/** Quanto esta CPU se aproxima de bater, pelas cartas que sobram na mão dela. */
+const OWN_ENDS = [0.7, 0.7, 0.32, 0.3, 0.27, 0.26, 0.2, 0.13, 0.12, 0.12, 0.1, 0.07];
 const ACE_HIGH = 14;
 const at = (suit: number, position: number) => suit * 13 + ((position - 1) % 13);
 const faceOf = (card: Card) => SUITS.indexOf(suitOf(card)) * 13 + RANKS.indexOf(rankOf(card));
@@ -119,40 +135,54 @@ export interface Outlook {
   outGain: number;
   /** Contas já feitas nesta vez: muitas jogadas passam pelas mesmas cartas. */
   memory: Map<string, Growth>;
+  /** Por lugar, o que se sabe da mão dos outros e o que cada um descartou. Vazio para quem não tem memória. */
+  held: readonly (readonly Card[])[];
+  discards: readonly (readonly Card[])[];
 }
 
-export function outlookOf(view: BuracoView, counting: boolean): Outlook {
+/** `memory`: lembra as cartas que já saíram, as que cada um pegou à vista e o que descartou. */
+export function outlookOf(view: BuracoView, memory: boolean): Outlook {
   const { seat, handCounts, stockCount, melds, hand, pile, mortos } = view;
   const team = teamOf(seat);
-  const seen = new Set([...hand, ...pile, ...melds.flat().flatMap(({ cards }) => cards)]);
+  const held = handCounts.map((_, other) => (memory && other !== seat && view.seen?.held[other]) || []);
+  const seen = new Set([...hand, ...pile, ...held.flat(), ...melds.flat().flatMap(({ cards }) => cards)]);
   const hidden = buildDeck(RANKS, 2).filter((card) => !seen.has(card));
   const unseen: number[] = Array(52).fill(0);
   hidden.forEach((card) => unseen[faceOf(card)]!++);
   // Quem não conta as cartas só desconta as que tem na mão.
-  const held = holdOf(hand).counts;
-  const copies = counting ? unseen : unseen.map((_, face) => 1.6 - held[face]! * 0.6);
+  const mine = holdOf(hand).counts;
+  const copies = memory ? unseen : unseen.map((_, face) => 1.6 - mine[face]! * 0.6);
   const opponents = handCounts.map((_, other) => other).filter((other) => teamOf(other) !== team);
   const least = Math.min(...opponents.map((other) => handCounts[other]!));
   const turns = stockCount / handCounts.length;
-  const mayEnd = view.goOut === GO_OUT.free || melds[1 - team]!.some((meld) =>
-    isCanasta(meld, view) && (view.goOut === GO_OUT.canasta || meld.wilds.length === 0));
-  const spare = mortos.length > 0 && !view.tookMorto[1 - team];
   const pairs = handCounts.length === 4;
-  // Medido em partidas entre CPUs: com menos lugares, a vez volta antes.
-  const usual = (ENDINGS[least] ?? 0.05) * (pairs ? 1 : 0.5) * WEIGHTS.risk;
-  const ending = !mayEnd || spare || view.buried[1 - team] ? 0.02 : usual;
+  const partner = pairs ? handCounts[(seat + 2) % 4]! : Infinity;
+  /** Se esta dupla já pode acabar a rodada: sem morto para pegar e com o que a mesa exige. */
+  const mayEnd = (side: number) => (mortos.length === 0 || view.tookMorto[side]!) && !view.buried[side]
+    && (!view.goOut || melds[side]!.some((meld) =>
+      isCanasta(meld, view) && (view.goOut === GO_OUT.canasta || meld.wilds.length === 0)));
+  // Com dois na mesa, a vez volta antes.
+  const rivalEnds = mayEnd(1 - team) ? (RIVAL_ENDS[least] ?? 0.08) * (pairs ? 1 : 0.5) : 0.02;
+  const partnerEnds = pairs && mayEnd(team) ? PARTNER_ENDS[partner] ?? 0.03 : 0;
+  const ending = Math.min(1, (1 - (1 - rivalEnds) * (1 - partnerEnds)) * WEIGHTS.risk);
   const endSoon = Math.min(0.8, turns < 1 ? 0.8 : turns < 2 ? Math.max(0.4, ending) : ending);
   // Quantas vezes cada um ainda deve ter.
-  const left = Math.min(turns, pairs ? 1 + least * 0.35 : 2 + least * 0.8) + (spare || !mayEnd ? 2 : 0);
+  const shortest = mayEnd(team) ? Math.min(least, partner + 1) : least;
+  const left = Math.min(turns, pairs ? 1 + shortest * 0.35 : 2 + least * 0.8) + (mayEnd(1 - team) ? 0 : 2);
   const total = Math.max(hidden.length, 1);
   const reach = (seats: number[]) =>
-    (seats.reduce((sum, other) => sum + (other === seat ? 0 : handCounts[other]! * 0.6), 0) + seats.length * left * WEIGHTS.drawn) / total;
+    (seats.reduce((sum, other) => sum + (other === seat ? 0 : (handCounts[other]! - held[other]!.length) * 0.6), 0) + seats.length * left * WEIGHTS.drawn) / total;
   const chance = (seats: number[]) => {
     const each = Math.min(0.75, reach(seats));
-    return copies.map((count) => (count <= 0 ? 0 : 1 - (1 - each) ** count));
+    const misses = copies.map((count) => (count <= 0 ? 1 : (1 - each) ** count));
+    held.forEach((cards, other) => cards.forEach((card) => {
+      if (!isJoker(card)) misses[faceOf(card)]! *= 1 - (seats.includes(other) ? WEIGHTS.shared : WEIGHTS.leaked);
+    }));
+    return misses.map((miss) => 1 - miss);
   };
-  const outGain = bonus.goingOut + opponents.reduce((sum, other) => sum + leftover(view, other), 0);
+  const outGain = bonus.goingOut + opponents.reduce((sum, other) => sum + leftover(view, other, held[other]), 0);
   return {
+    held, discards: (memory && view.seen?.discards) || [],
     outGain, memory: new Map(),
     view, rules: meldRules(view), team, unseen, hidden, endSoon,
     rivals: 1 - team, opponents,
@@ -162,8 +192,8 @@ export function outlookOf(view: BuracoView, counting: boolean): Outlook {
 }
 
 /** O que um jogador perde, em média, se a rodada acabar agora. */
-function leftover({ handCounts, laid, falls }: BuracoView, seat: number): number {
-  return falls && laid && !laid[seat] ? bonus.fall : handCounts[seat]! * 8.3;
+function leftover({ handCounts, laid, falls }: BuracoView, seat: number, known: readonly Card[] = []): number {
+  return falls && laid && !laid[seat] ? bonus.fall : pointsOf(known) + (handCounts[seat]! - known.length) * 8.3;
 }
 
 const WILD_CHANCE = 0.3;
@@ -392,7 +422,7 @@ export function positionValue(melds: readonly LaidMeld[], hand: readonly Card[],
   for (const card of hand) {
     const points = cardPoints(card);
     if (isWild(card)) value -= points * endSoon;
-    else if (ready[faceOf(card)]) value += points * (0.95 - 2 * endSoon);
+    else if (ready[faceOf(card)]) value += points * (0.95 - WEIGHTS.caught * endSoon);
     else value += nearby(faceOf(card), full, outlook) - points * (WEIGHTS.dead + endSoon * 0.65) - WEIGHTS.slow;
   }
   const mayGoOut = !view.goOut || melds.some((meld) =>
@@ -401,7 +431,7 @@ export function positionValue(melds: readonly LaidMeld[], hand: readonly Card[],
     const stuck = hand.filter((card) => !isWild(card) && !ready[faceOf(card)]).length;
     const near = (hand.length + stuck) / 2;
     const low = Math.floor(near);
-    const odds = (n: number) => ENDINGS[n] ?? 0.05;
+    const odds = (n: number) => OWN_ENDS[n] ?? 0.05;
     value += (odds(low) + (odds(low + 1) - odds(low)) * (near - low)) * outGain * WEIGHTS.tempo;
   }
   if (!laid && view.falls) value -= bonus.fall * endSoon;
@@ -464,7 +494,7 @@ export function pileDanger(cards: readonly Card[], outlook: Outlook, ownRisk: nu
       const { index, meld } = chosen as { index: number; meld: LaidMeld };
       melds = melds.map((other, i) => (i === index ? meld : other));
     }
-    total += isWild(card) ? Math.max(best, 45) : Math.max(best, company(card, unseen) * WEIGHTS.loose);
+    total += isWild(card) ? Math.max(best, 45) : Math.max(best, looseDanger(card, next, outlook));
   }
   // Com poucas cartas, um encaixe basta para o próximo bater.
   if (fits && count <= 2 && !buried) total += (3 - count) * 25 + ownRisk;
@@ -472,6 +502,34 @@ export function pileDanger(cards: readonly Card[], outlook: Outlook, ownRisk: nu
   if (closed && !fits) total *= 0.5;
   if (closed) total += (fits ? 5 : 1.5) * Math.min(view.pileCount, 12);
   return total * WEIGHTS.danger;
+}
+
+/** Uma carta que não entra na mesa deles, mas pode servir para o que o próximo tem na mão. */
+function looseDanger(card: Card, next: number, { view, rules, unseen, held, discards }: Outlook): number {
+  const known = held[next]!;
+  for (let i = 0; i < known.length; i++) {
+    for (let j = i + 1; j < known.length; j++) {
+      const cards = [card, known[i]!, known[j]!];
+      // Com o que ele pegou à vista, já forma um jogo.
+      if (!cards.some(isWild) && layMeld(cards, rules)) return pointsOf(cards) + 15;
+    }
+  }
+  const pair = known.some((other) => related(card, other, view.sets)) ? WEIGHTS.bait : 0;
+  // O que ele soltou há pouco, ou deixou na pilha, diz o que não quer.
+  const unwanted = (discards[next] ?? []).slice(-3).some((other) => related(card, other, view.sets))
+    || (discards.length > 0 && !view.closedPile && view.pile.slice(0, 1 - view.handCounts.length).some((other) => sameFace(card, other)));
+  return pair + company(card, unseen) * WEIGHTS.loose * (unwanted ? WEIGHTS.unwanted : 1);
+}
+
+const sameFace = (a: Card, b: Card) => !isJoker(a) && !isJoker(b) && faceOf(a) === faceOf(b);
+
+/** Duas cartas que podem ir para o mesmo jogo pequeno. */
+function related(a: Card, b: Card, sets: boolean): boolean {
+  if (isWild(a) || isWild(b)) return false;
+  if (rankOf(a) === rankOf(b)) return sets;
+  if (suitOf(a) !== suitOf(b)) return false;
+  const gap = Math.abs(RANKS.indexOf(rankOf(a)) - RANKS.indexOf(rankOf(b)));
+  return gap <= 2 || gap >= 11;
 }
 
 function nextSeat({ seat, direction, handCounts }: BuracoView): number {
@@ -496,7 +554,7 @@ export function goingOutValue(melds: readonly LaidMeld[], outlook: Outlook): num
   const { view, team, rivals, theirs, opponents } = outlook;
   const laid = view.laid ?? view.handCounts.map(() => true);
   const table = melds.map(shapeOf).reduce((sum, shape) => sum + shape.points + canastaNow(shape, view), 0);
-  const cost = (other: number) => leftover(view, other);
+  const cost = (other: number) => leftover(view, other, outlook.held[other]);
   const partners = view.handCounts.map((_, other) => other).filter((other) => other !== view.seat && teamOf(other) === team);
   const lost = view.melds[rivals]!.reduce((sum, meld) => {
     const shape = shapeOf(meld);

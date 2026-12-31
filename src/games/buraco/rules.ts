@@ -109,6 +109,14 @@ export type Phase = 'draw' | 'chooseDraw' | 'play' | 'roundOver' | 'gameOver';
 /** A pergunta "Posso bater?" ao parceiro, uma por vez: sem resposta ainda, ou a resposta. */
 export type Asked = 'waiting' | 'yes' | 'no';
 
+/** O que alguém atento lembraria da rodada, por lugar. */
+export interface Seen {
+  /** Cartas que foram para a mão à vista de todos, da pilha ou da mesa, e ainda estão nela. */
+  held: Card[][];
+  /** Descartes, do primeiro ao último. */
+  discards: Card[][];
+}
+
 export interface BuracoState {
   config: BuracoConfig;
   rng: RngState;
@@ -145,6 +153,8 @@ export interface BuracoState {
   asked: Asked | null;
   /** Quem tem a vez já baixou alguma carta nela, mesmo que a tenha levantado depois. */
   showed: boolean;
+  /** O que a mesa toda viu nesta rodada. Partidas salvas antes disto não o têm. */
+  seen?: Seen;
   score: PerTeam<number>;
   last: RoundResult | null;
   winner: Team | null;
@@ -216,6 +226,7 @@ export interface BuracoView
   laid?: boolean[];
   goOut?: number;
   falls?: boolean;
+  seen?: Seen;
   /** Pode perguntar ao parceiro se bate. */
   canAsk: boolean;
   /** Quantos pontos a saída da própria dupla pede se esta tentativa falhar. */
@@ -315,7 +326,20 @@ function startRound(state: BuracoState): BuracoEvent[] {
   state.showed = false;
   state.turn = neighbor(state.dealer, seats, direction);
   state.phase = 'draw';
+  state.seen = { held: state.hands.map(() => []), discards: state.hands.map(() => []) };
   return [{ type: 'roundStarted', dealer: state.dealer }];
+}
+
+/** Anota o que a mesa toda viu. */
+function witness(state: BuracoState, events: readonly BuracoEvent[]): BuracoEvent[] {
+  const { hands } = state;
+  const seen = (state.seen ??= { held: hands.map(() => []), discards: hands.map(() => []) });
+  for (const event of events) {
+    if (event.type === 'tookPile' || event.type === 'pickedUp') seen.held[event.seat]!.push(...event.cards);
+    else if (event.type === 'discarded') seen.discards[event.seat]!.push(event.card);
+  }
+  seen.held = seen.held.map((cards, seat) => [...new Set(cards)].filter((card) => hands[seat]!.includes(card)));
+  return [...events];
 }
 
 function requireTurn(state: BuracoState, seat: Seat, phase: Phase, message: string): void {
@@ -613,6 +637,37 @@ const yesNo = (id: string, label: string, yes: string, no: string, on: boolean, 
   toggle: { label: name, about },
 });
 
+function act(draft: BuracoState, seat: Seat, action: unknown): BuracoEvent[] {
+  const { type, card, cards, meld, yes } = (action ?? {}) as Record<string, unknown>;
+  switch (type) {
+    case 'draw':
+      return draw(draft, seat);
+    case 'keepDraw':
+      return keepDraw(draft, seat);
+    case 'redraw':
+      return redraw(draft, seat);
+    case 'take':
+      return takePile(draft, seat, cards, meld);
+    case 'meld':
+      return putDown(draft, seat, cards, meld);
+    case 'pickUp':
+      return [pickUp(draft, seat, false, meld)];
+    case 'discard':
+      return discard(draft, seat, card);
+    case 'ask':
+      return ask(draft, seat);
+    case 'answer':
+      return answer(draft, seat, yes);
+    case 'nextRound':
+      if (draft.phase !== 'roundOver') throw new RuleError('A rodada ainda não terminou');
+      draft.dealer = neighbor(draft.dealer, draft.config.seats, draft.config.direction);
+      draft.round += 1;
+      return startRound(draft);
+    default:
+      throw new RuleError('Ação desconhecida');
+  }
+}
+
 export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoView> = {
   id: 'buraco',
   name: 'Buraco',
@@ -718,36 +773,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
   seatCount: (state) => state.config.seats,
   isOver: (state) => state.phase === 'gameOver',
 
-  apply(draft, seat, action) {
-    const { type, card, cards, meld, yes } = (action ?? {}) as Record<string, unknown>;
-    switch (type) {
-      case 'draw':
-        return draw(draft, seat);
-      case 'keepDraw':
-        return keepDraw(draft, seat);
-      case 'redraw':
-        return redraw(draft, seat);
-      case 'take':
-        return takePile(draft, seat, cards, meld);
-      case 'meld':
-        return putDown(draft, seat, cards, meld);
-      case 'pickUp':
-        return [pickUp(draft, seat, false, meld)];
-      case 'discard':
-        return discard(draft, seat, card);
-      case 'ask':
-        return ask(draft, seat);
-      case 'answer':
-        return answer(draft, seat, yes);
-      case 'nextRound':
-        if (draft.phase !== 'roundOver') throw new RuleError('A rodada ainda não terminou');
-        draft.dealer = neighbor(draft.dealer, draft.config.seats, draft.config.direction);
-        draft.round += 1;
-        return startRound(draft);
-      default:
-        throw new RuleError('Ação desconhecida');
-    }
-  },
+  apply: (draft, seat, action) => witness(draft, act(draft, seat, action)),
 
   viewFor(state, seat) {
     const { config, phase, pile } = state;
@@ -781,6 +807,7 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       laid: state.laid,
       goOut: config.goOut,
       falls: config.falls,
+      ...(state.seen && { seen: state.seen }),
       handCounts: state.hands.map((cards) => cards.length),
       openingDraw: phase === 'chooseDraw' && state.turn === seat ? state.openingDraw ?? null : null,
       melds: state.melds,

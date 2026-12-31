@@ -3,6 +3,7 @@ import { buildDeck, RANKS, type Card } from '../../core/cards';
 import { layMeld } from '../../core/laidMelds';
 import { seedFrom, shuffle } from '../../core/rng';
 import { buracoActions } from './cpu';
+import { outlookOf, pileDanger } from './strategy';
 import { buraco, defaultConfig, GO_OUT, meldRules, type BuracoAction, type BuracoConfig, type BuracoState } from './rules';
 
 interface Table {
@@ -12,6 +13,10 @@ interface Table {
   theirs?: string;
   pile?: string;
   others?: number;
+  /** Cartas de cada lugar, a partir do seguinte, quando não são todas `others`. */
+  counts?: [number, number, number];
+  /** O que se viu entrar na mão de quem joga em seguida. */
+  nextHolds?: string;
   phase?: BuracoState['phase'];
   buried?: [boolean, boolean];
   config?: Partial<BuracoConfig>;
@@ -19,17 +24,20 @@ interface Table {
 
 const cardsOf = (text = '') => text.split(' ').filter(Boolean) as Card[];
 
-function tableOf({ hand, ours = '', theirs = '', pile = '', others = 9, phase = 'play', buried = [false, false], config = {} }: Table) {
+function tableOf({ hand, ours = '', theirs = '', pile = '', others = 9, counts, nextHolds = '', phase = 'play', buried = [false, false], config = {} }: Table) {
   const state = buraco.setup({ ...defaultConfig, seats: 4, ...config }, seedFrom(5));
   const melds = [ours, theirs].map((team) => team.split('/').map(cardsOf).filter(({ length }) => length > 0).map((cards) => {
     const meld = layMeld(cards, meldRules(state.config));
     if (!meld) throw new Error(`Jogo inválido: ${cards.join(' ')}`);
     return meld;
   }));
-  const used = [...cardsOf(hand), ...cardsOf(pile), ...melds.flat().flatMap(({ cards }) => cards)];
+  const used = [...cardsOf(hand), ...cardsOf(pile), ...cardsOf(nextHolds), ...melds.flat().flatMap(({ cards }) => cards)];
   if (new Set(used).size !== used.length) throw new Error('Carta repetida no teste');
   const stock = shuffle(buildDeck(RANKS, 2).filter((card) => !used.includes(card)), seedFrom(9));
-  state.hands = state.hands.map((_, seat) => (seat === 0 ? cardsOf(hand) : stock.splice(-others)));
+  state.hands = state.hands.map((_, seat) => (seat === 0 ? cardsOf(hand) : [
+    ...(seat === 1 ? cardsOf(nextHolds) : []), ...stock.splice(-(counts?.[seat - 1] ?? others)),
+  ]));
+  state.seen = { held: state.hands.map((_, seat) => (seat === 1 ? cardsOf(nextHolds) : [])), discards: state.hands.map(() => []) };
   Object.assign(state, {
     stock, melds, phase, buried, pile: cardsOf(pile), turn: 0,
     laid: state.hands.map((_, seat) => melds[seat % 2]!.length > 0), fresh: melds[0]!.length === 0,
@@ -70,6 +78,17 @@ describe.each([1, 2] as const)('a CPU do buraco no nível %i', (level) => {
   test('completa a canastra com o curinga que estava guardado', () => {
     const { state } = playTurn({ hand: '10S 9S 8S 2D 4H 6C KD', ours: 'QS KS AS', others: 4 }, level);
     expect(state.melds[0]![0]!.cards).toHaveLength(7);
+  });
+
+  test.each([
+    ['o adversário está de fino', [1, 9, 9]],
+    ['o adversário tem duas cartas', [2, 9, 9]],
+    ['o adversário tem três cartas', [9, 9, 3]],
+    ['o parceiro está de fino', [9, 1, 9]],
+    ['o parceiro tem duas cartas', [9, 2, 9]],
+  ] as const)('baixa o jogo pronto, mesmo faltando uma carta para a canastra, se %s', (_, counts) => {
+    const { state } = playTurn({ hand: '10S 9S 8S 4H 6C KD', ours: 'QS KS AS', counts: [...counts] }, level);
+    expect(state.melds[0]).toHaveLength(2);
   });
 
   test('não gasta o 2 em ás, dois e três', () => {
@@ -136,4 +155,26 @@ describe.each([1, 2] as const)('a CPU do buraco no nível %i', (level) => {
     expect(playTurn({ ...base, pile: '7D JS' }, level).done[0]).toMatchObject({ type: 'take' });
     expect(playTurn({ ...base, hand: '9S 8S 10S', pile: '7D 3C QD 5H 9C' }, level).done[0]).toMatchObject({ type: 'draw' });
   });
+});
+
+test('só no Difícil a CPU lembra o que o próximo pegou da pilha', () => {
+  const table = { hand: '9H 9C 4S KD', ours: '5C 6C 7C', nextHolds: '7H 8H' };
+  expect(playTurn(table, 2).discard).not.toBe('9H');
+  const { view, outlook } = (() => {
+    const seenBy = buraco.viewFor(tableOf(table), 0);
+    return { view: seenBy, outlook: (memory: boolean) => outlookOf(seenBy, memory) };
+  })();
+  expect(view.seen?.held[1]).toEqual(['7H', '8H']);
+  expect(pileDanger(['9H'], outlook(true), 0)).toBeGreaterThan(pileDanger(['9H'], outlook(false), 0) + 10);
+});
+
+test('conta com a carta que o parceiro pegou à vista', () => {
+  const state = tableOf({ hand: '10S 9S 8S 4H', ours: 'QS KS AS' });
+  const before = outlookOf(buraco.viewFor(state, 0), true);
+  state.hands[2]!.push('JS');
+  state.stock = state.stock.filter((card) => card !== 'JS');
+  state.seen!.held[2] = ['JS'];
+  const after = outlookOf(buraco.viewFor(state, 0), true);
+  const jack = 10;
+  expect(after.ours[jack]).toBeGreaterThan(before.ours[jack]! + 0.3);
 });

@@ -631,3 +631,25 @@ describe('partidas simuladas', () => {
     }
   });
 });
+
+test('a partida anota só o que a mesa toda viu', () => {
+  const state = buraco.setup({ ...defaultConfig, seats: 2 }, seedFrom(3));
+  const first = state.turn;
+  const next = 1 - first;
+  buraco.apply(state, first, { type: 'draw' });
+  buraco.apply(state, first, { type: 'keepDraw' });
+  expect(buraco.viewFor(state, next).seen!.held).toEqual([[], []]);
+  const dropped = state.hands[first]![0]!;
+  buraco.apply(state, first, { type: 'discard', card: dropped });
+  buraco.apply(state, next, { type: 'take' });
+  expect(state.seen!.discards[first]).toEqual([dropped]);
+  expect(state.seen!.held[next]).toEqual([dropped]);
+
+  // Uma carta que sai da mão não fica na memória; uma partida salva antes disto continua valendo.
+  state.taken = null;
+  buraco.apply(state, next, { type: 'discard', card: dropped });
+  expect(state.seen!.held[next]).toEqual([]);
+  delete state.seen;
+  buraco.apply(state, first, { type: 'draw' });
+  expect(state.seen).toEqual({ held: [[], []], discards: [[], []] });
+});
