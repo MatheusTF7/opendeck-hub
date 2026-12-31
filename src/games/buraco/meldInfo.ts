@@ -7,7 +7,7 @@ const FACES = buildDeck(RANKS).filter((card) => !isWild(card));
 const sameFace = (a: Card, b: Card) => !isJoker(a) && !isJoker(b) && rankOf(a) === rankOf(b) && suitOf(a) === suitOf(b);
 
 /** O valor da primeira carta de uma sequência: 1 é o ás de baixo; 14, o de cima. */
-function lowOf({ cards, wilds }: LaidMeld): number {
+export function lowOf({ cards, wilds }: LaidMeld): number {
   const natural = cards.findIndex((card, i) => !wilds.includes(i) && rankOf(card) !== 'A');
   if (natural >= 0) return RANKS.indexOf(rankOf(cards[natural]!)) + 1 - natural;
   // Só ases e curingas: o ás está em uma das pontas.

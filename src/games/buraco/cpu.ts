@@ -1,136 +1,174 @@
-import { RANKS, rankOf, suitOf, type Card } from '../../core/cards';
-import { layMeld, type LaidMeld, type MeldRules } from '../../core/laidMelds';
+import type { Card } from '../../core/cards';
+import type { LaidMeld } from '../../core/laidMelds';
 import type { CpuLevel } from '../cpuDifficulty';
-import { canUse, cardPoints, isCanasta, isWild, meldPoints, meldRules, partnerOf, teamOf, type BuracoAction, type BuracoView } from './rules';
+import { cardPoints, isWild, meldPoints, meldRules, partnerOf, teamOf, type BuracoAction, type BuracoView } from './rules';
+import { goingOutValue, lays, lettingPartnerOut, outlookOf, pileDanger, plans, positionValue, type Lay, type Outlook, type Plan } from './strategy';
 
-interface LayOption {
-  cards: Card[];
-  meld?: number;
-  result: LaidMeld;
+/** Quantas jogadas seguem em paralelo e quantas compras possíveis a CPU imagina. */
+const DEPTH = { 1: { width: 4, samples: 4 }, 2: { width: 8, samples: 8 } } as const;
+/** Com tantas cartas, há jogadas demais: a CPU segue menos delas para não travar um celular. */
+const MANY_CARDS = 20;
+
+const meldAction = ({ cards, meld }: Lay): BuracoAction => ({ type: 'meld', cards, ...(meld !== undefined && { meld }) });
+const pointsOf = (cards: readonly Card[]) => cards.reduce((sum, card) => sum + cardPoints(card), 0);
+
+/** No fácil, a CPU baixa tudo o que pode e solta a carta mais cara. */
+function* easyActions(view: BuracoView): Generator<BuracoAction> {
+  const { phase, hand, taken } = view;
+  const team = teamOf(view.seat);
+  if (phase === 'chooseDraw') return yield { type: 'keepDraw' };
+  if (phase === 'draw') return yield { type: 'draw' };
+  const melds = view.melds[team]!;
+  const buried = view.buried[team]!;
+  if (buried) {
+    const move = quickOpening(melds, hand, view.opening[team]!, view);
+    if (move) yield meldAction(move);
+  } else {
+    const options = lays(melds, hand, meldRules(view)).sort((a, b) => pointsOf(b.cards) - pointsOf(a.cards));
+    yield* options.map(meldAction);
+  }
+  yield* discards(hand, taken);
+  if (buried && melds.length > 0) yield { type: 'pickUp' };
 }
 
-/** Jogos de três cartas e extensões de jogos da dupla. Ao pegar o lixo fechado, todos incluem `top`. */
-function layOptions(hand: Card[], melds: LaidMeld[], rules: MeldRules, top?: Card, extendPairs = false): LayOption[] {
-  const options: LayOption[] = [];
-  const offer = (cards: Card[], meld?: number) => {
-    const existing = meld === undefined ? [] : melds[meld]!.cards;
-    const result = layMeld([...existing, ...cards], rules);
-    if (result) options.push({ cards, meld, result });
-  };
-
-  const firstCards = top ? [top] : hand;
-  melds.forEach((_, meld) => firstCards.forEach((card, i) => {
-    offer([card], meld);
-    if (extendPairs) {
-      for (const other of hand.slice(top ? 0 : i + 1)) offer([card, other], meld);
-    }
-  }));
-  firstCards.forEach((first, i) => {
-    for (let j = top ? 0 : i + 1; j < hand.length - 1; j++) {
-      for (let k = j + 1; k < hand.length; k++) offer([first, hand[j]!, hand[k]!]);
-    }
-  });
-  return options;
+/** Do mais caro para o mais barato, com os curingas por último. */
+function discards(hand: readonly Card[], taken: Card | null): BuracoAction[] {
+  return hand
+    .filter((card) => card !== taken || hand.length === 1)
+    .sort((a, b) => Number(isWild(a)) - Number(isWild(b)) || cardPoints(b) - cardPoints(a))
+    .map((card) => ({ type: 'discard', card }));
 }
 
-const points = ({ cards }: LayOption) => cards.reduce((sum, card) => sum + cardPoints(card), 0);
-
-function priority(option: LayOption, melds: LaidMeld[], view: BuracoView, level: CpuLevel): number {
-  const { meld, result } = option;
-  const previous = meld === undefined ? undefined : melds[meld];
-  const canasta = isCanasta(result, view) && !(previous && isCanasta(previous, view));
-  if (level === 0) return points(option);
-  const base = points(option) + result.cards.length * 4 + (canasta ? 100 : 0) - result.wilds.length * 15;
-  if (level === 1) return base;
-  const lostCanasta = previous && isCanasta(previous, view) && !isCanasta(result, view);
-  const dirtied = previous?.wilds.length === 0 && result.wilds.length > 0;
-  const clean = result.wilds.length === 0;
-  return base + (clean ? result.cards.length * 6 : 0) - (lostCanasta ? 250 : dirtied ? 80 : 0);
-}
-
-/** Planeja até o mínimo da saída antes de mexer nas cartas da mão. */
-function openingMove(view: BuracoView, melds: LaidMeld[], required: number, rules: MeldRules): LayOption | undefined {
-  let hand = view.hand;
-  const planned = [...melds];
-  let first: LayOption | undefined;
-  while (meldPoints(planned) < required) {
-    const move = layOptions(hand, planned, rules)
-      .filter(({ cards }) => hand.length - cards.length >= 2)
-      .sort((a, b) => points(b) - points(a))[0];
+/** Um caminho até os pontos da saída, sempre pelo jogo mais caro. */
+function quickOpening(start: readonly LaidMeld[], cards: readonly Card[], required: number, view: BuracoView): Lay | undefined {
+  let hand = [...cards];
+  const melds = [...start];
+  let first: Lay | undefined;
+  while (meldPoints(melds) < required) {
+    const move = lays(melds, hand, meldRules(view))
+      .filter(({ cards: used }) => hand.length - used.length >= 2)
+      .sort((a, b) => pointsOf(b.cards) - pointsOf(a.cards))[0];
     if (!move) return undefined;
     first ??= move;
-    planned[move.meld ?? planned.length] = move.result;
+    melds[move.meld ?? melds.length] = move.result;
     hand = hand.filter((card) => !move.cards.includes(card));
   }
   return first;
 }
 
-function discardValue(card: Card, hand: Card[], rules: MeldRules): number {
-  if (isWild(card)) return 1_000;
-  const rank = RANKS.indexOf(rankOf(card));
-  let partners = 0;
-  for (const other of hand) {
-    if (other === card || isWild(other)) continue;
-    const gap = Math.abs(rank - RANKS.indexOf(rankOf(other)));
-    if ((rules.sets && gap === 0) || (suitOf(card) === suitOf(other) && ((gap >= 1 && gap <= 2) || gap >= 11))) {
-      partners++;
-    }
+function bestPlan(hand: readonly Card[], pile: readonly Card[], outlook: Outlook, width: number, melds?: readonly LaidMeld[], taken?: Card): Plan | undefined {
+  const { view, team } = outlook;
+  const own = melds ?? view.melds[team]!;
+  const options = { width, pile, taken: taken ?? null };
+  const playing = plans(own, hand, outlook, { ...options, ...(view.buried[team] && { required: view.opening[team]! }) })[0];
+  if (!view.buried[team] || playing) return playing;
+  return holding(hand, pile, outlook)[0];
+}
+
+/** Sem baixar nada: só o descarte. */
+function holding(hand: readonly Card[], pile: readonly Card[], outlook: Outlook, taken: Card | null = null): Plan[] {
+  const { view, team } = outlook;
+  return hand
+    .filter((card) => card !== taken || hand.length === 1)
+    .map((card) => {
+      const rest = hand.filter((other) => other !== card);
+      return {
+        first: null, discard: card,
+        value: positionValue(view.buried[team] ? [] : view.melds[team]!, rest, outlook, false)
+          - pileDanger([...pile, card], outlook, pointsOf(rest) * 0.6),
+      };
+    })
+    .sort((a, b) => b.value - a.value);
+}
+
+/** Compras espalhadas entre as cartas que ninguém viu, sempre as mesmas para a mesma mesa. */
+function sampleDraws(hidden: readonly Card[], count: number): Card[] {
+  const step = hidden.length / count;
+  return Array.from({ length: Math.min(count, hidden.length) }, (_, i) => hidden[Math.floor((i + 0.5) * step)]!);
+}
+
+function drawValue(outlook: Outlook, pile: readonly Card[], hand: readonly Card[], { width, samples }: { width: number; samples: number }): number {
+  const values = sampleDraws(outlook.hidden, samples).map((card) =>
+    bestPlan([...hand, card], pile, outlook, Math.min(width, 4))?.value ?? 0);
+  return values.length === 0 ? 0 : values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+/** Pegar a pilha, na ordem de preferência, se for melhor que comprar. */
+function takes(view: BuracoView, outlook: Outlook, depth: { width: number; samples: number }): BuracoAction[] {
+  const { canTakePile, pile, hand, closedPile } = view;
+  const top = pile.at(-1);
+  if (!canTakePile || !top) return [];
+  const melds = view.melds[outlook.team]!;
+  const drawing = drawValue(outlook, pile, hand, depth);
+  if (!closedPile) {
+    const taken = pile.length === 1 ? top : undefined;
+    const plan = bestPlan([...hand, ...pile], [], outlook, depth.width, melds, taken);
+    // Trocar a única carta do descarte por outra não anda com o jogo: duas CPUs fariam isso para sempre.
+    if (!plan || (taken && !plan.first)) return [];
+    return plan.value > drawing ? [{ type: 'take' }] : [];
   }
-  return partners * 25 - cardPoints(card);
+  // Emburricada, a CPU teria de sair com a pilha fechada na mesma vez.
+  if (view.buried[outlook.team]) return [];
+  return lays(melds, [top, ...hand], meldRules(view))
+    .filter(({ cards }) => cards.includes(top))
+    .map((lay) => {
+      const next = [...melds];
+      next[lay.meld ?? next.length] = lay.result;
+      const rest = [...hand, ...pile.slice(0, -1)].filter((card) => !lay.cards.includes(card));
+      const unknown = Math.max(view.pileCount - pile.length, 0) * 3;
+      const value = rest.length === 0 ? goingOutValue(next, outlook) : bestPlan(rest, [], outlook, 3, next)?.value ?? -Infinity;
+      return { lay, value: value + unknown };
+    })
+    .filter(({ value }) => value > drawing)
+    .sort((a, b) => b.value - a.value)
+    .map(({ lay: { cards, meld } }) => ({
+      type: 'take', cards: cards.filter((card) => card !== top), ...(meld !== undefined && { meld }),
+    }));
 }
 
 export function* buracoActions(view: BuracoView, level: CpuLevel): Generator<BuracoAction> {
-  const { seat, turn, asked, phase, hand, pile, pileCount, closedPile, canTakePile, openingDraw } = view;
+  const { seat, turn, asked, phase, hand, pile, openingDraw, taken } = view;
   if (asked === 'waiting') {
-    if (seat === partnerOf(turn)) yield { type: 'answer', yes: true };
+    if (seat === partnerOf(turn)) yield { type: 'answer', yes: level === 0 || lettingPartnerOut(outlookOf(view, level === 2)) };
     return;
   }
   if (turn !== seat || phase === 'roundOver' || phase === 'gameOver') return;
+  if (level === 0) return yield* easyActions(view);
 
   const team = teamOf(seat);
-  const melds = view.melds[team]!;
-  const buried = view.buried[team];
-  const rules = meldRules(view);
-  const rankOptions = (a: LayOption, b: LayOption) => priority(b, melds, view, level) - priority(a, melds, view, level);
-  const useful = (card: Card) => isWild(card) || canUse(card, hand, melds, rules);
+  const depth = hand.length + (phase === 'draw' && !view.closedPile ? pile.length : 0) > MANY_CARDS
+    ? { width: 3, samples: 3 } : DEPTH[level];
+  const outlook = outlookOf(view, level === 2);
   if (phase === 'chooseDraw') {
-    const keep = level === 0 || (openingDraw && (isWild(openingDraw) || canUse(openingDraw, hand.filter((card) => card !== openingDraw), melds, rules)));
-    yield { type: keep ? 'keepDraw' : 'redraw' };
+    const rest = hand.filter((card) => card !== openingDraw);
+    const keeping = bestPlan(hand, [], outlook, depth.width)?.value ?? 0;
+    const again = openingDraw ? drawValue(outlook, [openingDraw], rest, depth) : 0;
+    yield { type: again > keeping ? 'redraw' : 'keepDraw' };
     return;
   }
   if (phase === 'draw') {
-    const top = pile.at(-1);
-    if (level !== 0 && canTakePile && top && !buried) {
-      if (closedPile) {
-        const options = layOptions(hand, melds, rules, top, level === 2).sort(rankOptions);
-        for (const option of options) {
-          if (level === 2 && priority(option, melds, view, level) < 0) break;
-          const { cards, meld } = option;
-          yield { type: 'take', cards: cards.filter((card) => card !== top), meld };
-        }
-      } else if ((pileCount <= 4 && useful(top)) ||
-        (level === 2 && pileCount <= 8 && pile.filter(useful).length * 2 >= pileCount)) {
-        yield { type: 'take' };
-      }
-    }
+    yield* takes(view, outlook, depth);
     yield { type: 'draw' };
     return;
   }
 
-  if (buried) {
-    const move = openingMove(view, melds, view.opening[team]!, rules);
-    if (move) yield { type: 'meld', cards: move.cards, meld: move.meld };
-  } else {
-    const options = layOptions(hand, melds, rules, undefined, level === 2).sort(rankOptions);
-    for (const option of options) {
-      if (level === 2 && priority(option, melds, view, level) < 0) break;
-      yield { type: 'meld', cards: option.cards, meld: option.meld };
-    }
+  const melds = view.melds[team]!;
+  const buried = view.buried[team]!;
+  const options = { width: depth.width, pile, taken };
+  const found = plans(melds, hand, outlook, buried ? { ...options, required: view.opening[team]! } : options);
+  if (buried && found.length === 0) {
+    const move = quickOpening(melds, hand, view.opening[team]!, view);
+    if (move) yield meldAction(move);
+    found.push(...holding(hand, pile, outlook, taken));
   }
-  const discards = hand
-    .filter((card) => card !== view.taken || hand.length === 1)
-    .map((card) => ({ card, value: level === 0 ? -cardPoints(card) : discardValue(card, hand, rules) }))
-    .sort((a, b) => a.value - b.value);
-  for (const { card } of discards) yield { type: 'discard', card };
+  const tried = new Set<string>();
+  for (const { first, discard } of found) {
+    const action: BuracoAction | null = first ? meldAction(first) : discard && { type: 'discard', card: discard };
+    const key = JSON.stringify(action);
+    if (!action || tried.has(key)) continue;
+    tried.add(key);
+    yield action;
+  }
+  yield* discards(hand, taken);
   if (buried && melds.length > 0) yield { type: 'pickUp' };
 }

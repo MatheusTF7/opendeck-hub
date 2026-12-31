@@ -212,6 +212,10 @@ export interface BuracoView
   /** Só quem comprou pode ver a carta enquanto decide. */
   openingDraw: Card | null;
   canTakePile: boolean;
+  /** Quem já baixou, o que se exige para bater e se há quedas: todos veem isso na mesa. */
+  laid?: boolean[];
+  goOut?: number;
+  falls?: boolean;
   /** Pode perguntar ao parceiro se bate. */
   canAsk: boolean;
   /** Quantos pontos a saída da própria dupla pede se esta tentativa falhar. */
@@ -774,6 +778,9 @@ export const buraco: GameModule<BuracoConfig, BuracoState, BuracoEvent, BuracoVi
       pile: config.closedPile ? pile.slice(-VISIBLE_CLOSED) : pile,
       pileCount: pile.length,
       hand,
+      laid: state.laid,
+      goOut: config.goOut,
+      falls: config.falls,
       handCounts: state.hands.map((cards) => cards.length),
       openingDraw: phase === 'chooseDraw' && state.turn === seat ? state.openingDraw ?? null : null,
       melds: state.melds,

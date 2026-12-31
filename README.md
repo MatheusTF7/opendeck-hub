@@ -83,6 +83,8 @@ Na página de um jogo, toque em **Jogar com a CPU**. Dá para jogar contra a CPU
 
 Escolha entre **Fácil**, **Normal** e **Difícil**. Nas duplas, a dificuldade da CPU parceira pode ser escolhida separadamente da dificuldade das adversárias.
 
+No buraco, a CPU Normal e a Difícil planejam a vez inteira e comparam como a mesa fica depois (`src/games/buraco/strategy.ts`): a chance de cada canastra, o risco de alguém bater com cartas ainda na mão e o que o descarte dá aos adversários. Os pesos dessa conta ficam em `WEIGHTS`. A Difícil também conta as cartas que já saíram e compara mais jogadas. As duas só usam o que um jogador naquele lugar veria.
+
 ## Jogar pelo site
 
 Um dos jogadores hospeda pelo próprio navegador; ninguém instala nada.
