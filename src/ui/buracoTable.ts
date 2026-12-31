@@ -1,10 +1,8 @@
 import { buildDeck, RANKS, rankOf, isJoker, sortCards, type Card } from '../core/cards';
-import { layMeld, type LaidMeld } from '../core/laidMelds';
+import { layMeld } from '../core/laidMelds';
 import { dealOrder } from '../core/deal';
 import type { Seat } from '../core/table';
-import { meldOrder } from '../games/buraco/meldInfo';
 import {
-  isCanasta,
   isWild,
   meldPoints,
   meldRules,
@@ -14,56 +12,33 @@ import {
   type BuracoEvent,
   type BuracoView,
   type Team,
-  type TeamResult,
 } from '../games/buraco/rules';
-import { readSaved, writeSaved } from '../net/storage';
 import { buracoNote } from '../games/notes';
 import { BaseTable, handKey, type Geometry, type HandDrop } from './baseTable';
 import { arenaBuracoPiles, arenaBuracoSlots } from './arenaLayout';
-import { BuracoInspector, meldName } from './buracoInspector';
+import { BuracoInspector } from './buracoInspector';
 import {
-  chooseMeldStyle,
-  currentMeldStyle,
-  fitMelds,
   flatLayout,
-  flowMelds,
-  FOOT,
   growingLayout,
   layPiles,
-  MELD_STYLES,
-  OUTSIDE_LARGEST,
   outsideLayout,
-  tailOf,
   type Field,
   type LaidPiles,
   type TableLayout,
 } from './buracoLayout';
+import { arrangeMelds, MeldLayer } from './buracoMelds';
+import { beforeDiscard, beforeMorto, withCount } from './buracoMoments';
+import { BuracoOptions } from './buracoOptions';
+import { mortoKey, PILE_TAP, PileLayer, STOCK_SHOWN, STOCK_TAP, stockKey } from './buracoPiles';
+import { promptFor } from './buracoPrompt';
+import { points, resultTable } from './buracoResult';
+import { meldFace, SeparatedMelds } from './buracoSeparated';
 import { preloadArt } from './cardArt';
-import { deckKey } from './deck';
 import { h } from './dom';
-import { cardName, cardText, createFront, trackDrag, type Placement, type Point } from './scene';
+import { cardName, type Placement, type Point } from './scene';
 import type { TablePort } from './table';
 import type { Rect } from './tableFrame';
-import { checkField, optionsField } from './tableMenu';
 
-const STOCK_TAP = 'stock';
-const PILE_TAP = 'pile';
-/** O monte tem dezenas de cartas, mas só estas são desenhadas. */
-const STOCK_SHOWN = 14;
-const stockKey = (index: number) => `stock-${index}`;
-const mortoKey = (morto: number, index: number) => `morto-${morto}-${index}`;
-/** Com o sinal de menos de verdade, da largura de um algarismo. */
-const points = (value: number) => String(value).replace('-', '−');
-/** Mostra as cartas recém-obtidas e os encaixes na mesa. Só vale neste aparelho. */
-const FOCUS_KEY = 'buraco-focus';
-const PREVIEW_KEY = 'buraco-meld-preview';
-const COUNTING_KEY = 'buraco-counting-help';
-const CANASTA_KEY = 'buraco-canasta-indicator';
-const CANASTA_INDICATORS = [
-  { id: 'border', label: 'Borda', about: 'Dourada para limpa, azul para suja' },
-  { id: 'label', label: 'Texto', about: 'Mostra Limpa ou Suja junto ao jogo' },
-  { id: 'none', label: 'Sem destaque', about: 'O tipo fica disponível ao abrir o jogo' },
-] as const;
 /** A parte da mesa onde ficam os jogos de alguém. A cor é da dupla, igual em todos os aparelhos. */
 function createZone() {
   const title = h('b');
@@ -73,11 +48,6 @@ function createZone() {
 
 export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction> {
   private picked: Card[] = [];
-  private selectedSeparated: LaidMeld | null = null;
-  private selectedTableMeld: number | null = null;
-  private selectedMeldAnchor: HTMLButtonElement | null = null;
-  private readonly separatedBySeat = new Map<Seat, LaidMeld[]>();
-  private separatedRound = 0;
   private byRank = false;
   /** Quem está agindo na animação: as cartas novas da mesa saem da mão dele. */
   private source: Seat | null = null;
@@ -91,36 +61,54 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   private lastKeys: string[] = [];
   private table: TableLayout | null = null;
   private piles: LaidPiles | null = null;
-  private readonly tags = h('div', { className: 'tags' });
   private readonly roundCounter = h('span', { className: 'round-counter' });
   private readonly actionsLink = this.button('Ações ↓', () => this.showActions(), 'exit actions-link');
   private readonly zones = [createZone(), createZone()] as const;
   private readonly previewCards = h('div', { className: 'faces' });
   private readonly preview = h('aside', { className: 'meld-preview', hidden: true },
     h('b', {}, 'Jogo em formação'), this.previewCards);
-  private readonly countingShelf = h('section', { className: 'counted-melds', ariaLabel: 'Batidas separadas', hidden: true });
-  private reviewingRound = false;
-  /** Um botão por jogo da mesa, por cima das cartas dele. */
-  private readonly meldButtons: HTMLButtonElement[] = [];
-  private readonly meldLayer = h('div', { className: 'meld-layer' });
-  private readonly liftButton = this.button('Levantar este jogo', () => {
-    if (this.selectedTableMeld !== null) this.liftMeld(this.selectedTableMeld);
+  private readonly options = new BuracoOptions();
+  private readonly separated = new SeparatedMelds(() => ({
+    view: this.view,
+    team: this.team,
+    available: this.canSeparateMelds,
+    idle: !this.busy && !this.awaiting,
+    myTurn: this.myTurn,
+    attempt: this.attempt,
+    countPoints: this.options.counting,
+  }), {
+    layDown: ({ cards }) => this.send({ type: 'meld', cards }),
+    chosen: () => {
+      this.melds.selected = null;
+      this.picked = [];
+    },
+    refresh: () => this.refresh(),
   });
-  private readonly meldActions = h('div', { className: 'meld-actions', hidden: true, ariaLabel: 'Ações da batida', role: 'group' },
-    this.liftButton,
-    this.button('Ver de perto', () => {
-      if (this.selectedTableMeld !== null) this.inspector.open({ team: this.team, meld: this.selectedTableMeld });
-    }, 'secondary'),
-  );
-  private meldsShown = 0;
+  private readonly melds = new MeldLayer({
+    board: this.board,
+    position: (element, rect) => this.position(element, rect),
+    clip: () => this.camera.stand?.clip,
+  }, {
+    tap: (team, meld) => this.tapMeld(team, meld),
+    canLift: () => this.canLiftAttempt,
+    liftLabel: (meld) => this.liftLabel(meld),
+    lift: (meld) => this.liftMeld(meld),
+    inspect: (meld) => this.inspector.open({ team: this.team, meld }),
+    drag: (meld, at, scale, card) => {
+      this.draggedMeld = meld;
+      this.showSourceDrag(`meld-${meld}`, at, scale, card);
+    },
+    release: (dropped) => this.releaseWithGeometry(dropped),
+  });
+  private readonly pileLayer = new PileLayer({
+    position: (element, rect) => this.position(element, rect),
+    drawSlots: (slots) => this.drawArenaSlots(slots),
+    discard: () => this.tap(PILE_TAP),
+    inspect: () => this.inspector.open('pile'),
+  });
+  private reviewingRound = false;
   /** O jogo que está sendo arrastado de volta para a mão. */
   private draggedMeld: number | null = null;
-  private meldStyle = currentMeldStyle();
-  private canastaIndicator = CANASTA_INDICATORS.find(({ id }) => id === readSaved(CANASTA_KEY))?.id ?? 'border';
-  private focusing = readSaved(FOCUS_KEY) !== 'off';
-  private showPreview = readSaved(PREVIEW_KEY) !== 'off';
-  private countingHelp = readSaved(COUNTING_KEY) !== 'off';
-  private readonly gestures = new AbortController();
   private readonly inspector = new BuracoInspector(() => ({
     view: this.view,
     hand: this.concealed ? [] : this.ownHand(),
@@ -144,56 +132,30 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.scoreBar.after(this.roundCounter, this.actionsLink);
     this.bar.classList.add('compact');
     this.camera.under.prepend(...this.zones.map(({ element }) => element));
-    this.camera.over.append(this.meldLayer, this.tags);
+    this.camera.over.append(this.melds.element, this.pileLayer.element);
     this.menu.button.classList.add('last');
     this.addOptions();
-    this.prompt.append(h('div', { className: 'hand-melds' }, this.preview, this.countingShelf));
-    this.board.append(this.meldActions, this.inspector.dialog);
+    this.prompt.append(h('div', { className: 'hand-melds' }, this.preview, this.separated.element));
+    this.board.append(this.melds.actions, this.inspector.dialog);
     preloadArt(buildDeck(RANKS, 1, true));
     this.start();
   }
 
   override close(): void {
-    this.gestures.abort();
+    this.melds.close();
     super.close();
   }
 
   /** No menu ficam as opções de Buraco e o botão de sair. */
   private addOptions(): void {
     const { dialog, page, extras, finish } = this.menu;
-    const focus = checkField('Destacar encaixes de cartas obtidas ou escolhidas', 'buraco-focus', (on) => {
-      this.focusing = on;
-      writeSaved(FOCUS_KEY, on ? 'on' : 'off');
-      if (!this.busy) this.refresh();
-    });
-    focus.input.checked = this.focusing;
-    const preview = checkField('Mostrar prévia do jogo em formação', PREVIEW_KEY, (on) => {
-      this.showPreview = on;
-      writeSaved(PREVIEW_KEY, on ? 'on' : 'off');
-      this.drawPreview();
-    });
-    preview.input.checked = this.showPreview;
-    const counting = checkField('Mostrar pontos das batidas separadas quando emburricado', COUNTING_KEY, (on) => {
-      this.countingHelp = on;
-      writeSaved(COUNTING_KEY, on ? 'on' : 'off');
-      if (!this.busy) this.refresh();
-    });
-    counting.input.checked = this.countingHelp;
-    extras.append(
-      optionsField('Jogos na mesa', 'meld-style', MELD_STYLES, this.meldStyle, (style) => {
-        chooseMeldStyle(style);
-        this.meldStyle = style;
-        void this.layout();
-      }),
-      optionsField('Indicação de canastras', 'canasta-indicator', CANASTA_INDICATORS, this.canastaIndicator, (indicator) => {
-        this.canastaIndicator = indicator;
-        writeSaved(CANASTA_KEY, indicator);
-        void this.layout();
-      }),
-      focus.field,
-      preview.field,
-      counting.field,
-    );
+    extras.append(...this.options.fields({
+      layout: () => void this.layout(),
+      refresh: () => {
+        if (!this.busy) this.refresh();
+      },
+      preview: () => this.drawPreview(),
+    }));
     page.querySelector('header')!.after(this.info);
     finish.before(
       h('button', {
@@ -262,17 +224,17 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   protected reset(): void {
     this.picked = [];
-    this.selectedSeparated = null;
-    this.selectedTableMeld = null;
+    this.separated.selected = null;
+    this.melds.selected = null;
     this.source = null;
     this.incoming = null;
     this.received = this.view.openingDraw ? [this.view.openingDraw] : [];
-    this.reconcileSeparatedMelds();
+    this.separated.reconcile(this.waitingFor(this.view) === null);
     this.inspector.close();
   }
 
   protected override refresh(): void {
-    this.drawCountingShelf();
+    this.separated.draw();
     super.refresh();
     this.inspector.refresh();
     this.drawPreview();
@@ -281,14 +243,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   // ---- Animações ----
 
   protected async play(events: BuracoEvent[]): Promise<void> {
-    this.selectedTableMeld = null;
-    this.meldActions.hidden = true;
+    this.melds.deselect();
     this.source = null;
     this.incoming = null;
     // Quem está escolhendo cartas enquanto outro joga não perde a escolha.
     this.picked = this.waitingFor(this.view) === null ? [] : this.picked.filter((card) => this.view.hand.includes(card));
-    this.reconcileSeparatedMelds();
-    this.drawCountingShelf();
+    this.separated.reconcile(this.waitingFor(this.view) === null);
+    this.separated.draw();
     this.drawPreview();
     const final = this.view;
     const playing = final.turn === final.seat && (final.phase === 'play' || final.phase === 'chooseDraw');
@@ -308,7 +269,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
             this.source = event.seat;
             await this.stage(final, {
               stockCount: final.stockCount + 1,
-              handCounts: this.withCount(final, event.seat, final.handCounts[event.seat]! - 1),
+              handCounts: withCount(final, event.seat, final.handCounts[event.seat]! - 1),
               hand: final.hand.filter((card) => card !== event.card),
             });
             this.source = null;
@@ -342,7 +303,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
             await this.stage(final, {
               pile: rest.slice(-2),
               pileCount: rest.length,
-              handCounts: this.withCount(final, event.seat, Math.max(final.handCounts[event.seat]! - rest.length, 0)),
+              handCounts: withCount(final, event.seat, Math.max(final.handCounts[event.seat]! - rest.length, 0)),
               hand: final.hand.filter((card) => !rest.includes(card)),
             });
           }
@@ -357,7 +318,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
         }
         case 'melded': {
           this.source = event.seat;
-          if (emptied) await this.stage(final, this.beforeMorto(final, event.seat));
+          if (emptied) await this.stage(final, beforeMorto(final, event.seat));
           else await this.layout(420);
           const meld = final.melds[this.teamAt(event.seat)]?.[event.meld];
           if (event.canasta) await this.announceCentered(`${this.name(event.seat)} fechou uma canastra!`);
@@ -377,7 +338,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
             : `${this.name(event.seat)} levantou as cartas para reorganizar`;
           // Na própria mão, cada carta volta com o próprio elemento.
           if (event.seat !== final.seat) this.incoming = { seat: event.seat, keys: event.cards };
-          if (event.failed) await this.stage(final, this.beforeDiscard(final, event.seat));
+          if (event.failed) await this.stage(final, beforeDiscard(final, event.seat));
           else await this.layout(420);
           this.incoming = null;
           await this.pause(event.failed ? 1_800 : 700);
@@ -397,7 +358,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
           break;
         case 'discarded':
           this.source = event.seat;
-          if (emptied) await this.stage(final, this.beforeMorto(final, event.seat));
+          if (emptied) await this.stage(final, beforeMorto(final, event.seat));
           else await this.layout(380);
           break;
         case 'tookMorto':
@@ -479,28 +440,6 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     this.view = final;
   }
 
-  private withCount({ handCounts }: BuracoView, seat: Seat, count: number): number[] {
-    return handCounts.map((other, i) => (i === seat ? count : other));
-  }
-
-  /** Um descarte acabou de ir para o lixo; antes dele, a carta ainda estava na mão. */
-  private beforeDiscard(final: BuracoView, seat: Seat): Partial<BuracoView> {
-    return {
-      handCounts: this.withCount(final, seat, final.handCounts[seat]! + 1),
-      pile: final.pile.slice(0, -1),
-      pileCount: final.pileCount - 1,
-      ...(seat === final.seat && { hand: [...final.hand, final.pile.at(-1)!] }),
-    };
-  }
-
-  private beforeMorto(final: BuracoView, seat: Seat): Partial<BuracoView> {
-    return {
-      handCounts: this.withCount(final, seat, 0),
-      mortos: [...final.mortos, final.handCounts[seat]!],
-      ...(seat === final.seat && { hand: [] }),
-    };
-  }
-
   private async startRound(): Promise<void> {
     const { view } = this;
     this.dialog.close();
@@ -520,8 +459,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   protected override deckGathered(): void {
     this.lastKeys = [];
-    this.tags.replaceChildren();
-    this.meldLayer.replaceChildren();
+    this.pileLayer.clear();
+    this.melds.clear();
     this.drawZones();
   }
 
@@ -535,95 +474,16 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return !this.concealed && this.waitingFor(this.view) !== null;
   }
 
-  private get separatedMelds(): readonly LaidMeld[] {
-    return this.canSeparateMelds ? this.separatedBySeat.get(this.view.seat) ?? [] : [];
-  }
-
   protected override ownHand(): Card[] {
     const hand = super.ownHand();
-    const groups = this.separatedMelds;
+    const groups = this.separated.melds;
     if (groups.length === 0) return hand;
     const separated = new Set(groups.flatMap(({ cards }) => cards));
     return hand.filter((card) => !separated.has(card));
   }
 
   protected override get ownHandSize(): number {
-    return super.ownHandSize - this.separatedMelds.reduce((sum, { cards }) => sum + cards.length, 0);
-  }
-
-  private reconcileSeparatedMelds(): void {
-    const { round, seat, hand } = this.view;
-    if (this.separatedRound !== round || this.waitingFor(this.view) === null) {
-      this.separatedRound = round;
-      this.separatedBySeat.clear();
-      this.selectedSeparated = null;
-      return;
-    }
-    const groups = this.separatedBySeat.get(seat);
-    if (groups) this.separatedBySeat.set(seat, groups.filter(({ cards }) => cards.every((card) => hand.includes(card))));
-    if (this.selectedSeparated && !this.separatedMelds.includes(this.selectedSeparated)) this.selectedSeparated = null;
-  }
-
-  private separateMeld(meld: LaidMeld): void {
-    if (this.busy || this.awaiting || !this.canSeparateMelds) return;
-    this.separatedBySeat.set(this.view.seat, [...this.separatedMelds, meld]);
-    this.picked = [];
-    this.selectedSeparated = null;
-    this.refresh();
-  }
-
-  private drawCountingShelf(): void {
-    const groups = this.separatedMelds;
-    this.countingShelf.hidden = groups.length === 0;
-    if (this.countingShelf.hidden) {
-      this.countingShelf.replaceChildren();
-      return;
-    }
-    const seat = this.view.seat;
-    const onTable = this.attempt;
-    const showPoints = this.countingHelp && this.view.buried[this.team];
-    const canLayDown = this.myTurn && this.view.phase === 'play';
-    this.countingShelf.replaceChildren(
-      ...(showPoints ? [h('span', { className: 'counted-summary' },
-        `${meldPoints(groups)} pontos separados${onTable === null ? '' : ` · ${onTable} na mesa`} · ${this.view.opening[this.team]} para abrir`,
-      )] : []),
-      h('div', { className: 'counted-row' }, ...groups.map((meld) => {
-        const points = showPoints ? meldPoints([meld]) : null;
-        const name = meldName(meld);
-        const lay = this.button('Baixar', () => {
-          if (this.view.seat !== seat || !this.myTurn || this.view.phase !== 'play' || !this.separatedMelds.includes(meld)) return;
-          // O jogo sai da faixa quando a atualização confirma que as cartas foram baixadas.
-          this.send({ type: 'meld', cards: meld.cards });
-        });
-        lay.disabled = !canLayDown;
-        lay.ariaLabel = `Baixar ${name}`;
-        const restore = this.button(points === null ? 'Voltar' : `${points} pts · Voltar`, () => {
-          if (this.busy || this.awaiting || this.view.seat !== seat || !this.canSeparateMelds) return;
-          this.separatedBySeat.set(seat, this.separatedMelds.filter((group) => group !== meld));
-          if (this.selectedSeparated === meld) this.selectedSeparated = null;
-          this.refresh();
-          this.countingShelf.querySelector('button')?.focus();
-        }, 'secondary');
-        restore.ariaLabel = `Devolver ${name} à mão${points === null ? '' : `, ${points} pontos`}`;
-        const selected = this.selectedSeparated === meld;
-        const select = h('button', {
-          type: 'button', className: 'counted-select',
-          ariaLabel: `Selecionar ${name} para encaixar`, ariaPressed: String(selected),
-          onclick: () => {
-            if (this.busy || this.awaiting || this.view.seat !== seat || !this.separatedMelds.includes(meld)) return;
-            this.selectedSeparated = this.selectedSeparated === meld ? null : meld;
-            this.selectedTableMeld = null;
-            this.picked = [];
-            this.refresh();
-            this.countingShelf.querySelectorAll<HTMLButtonElement>('.counted-select')[groups.indexOf(meld)]?.focus();
-          },
-        }, h('span', { className: 'faces' }, ...meld.cards.map((card) => this.previewFace(card, 'span'))));
-        return h('div', { className: 'counted-group' },
-          select,
-          h('div', { className: 'counted-actions' }, lay, restore),
-        );
-      })),
-    );
+    return super.ownHandSize - this.separated.melds.reduce((sum, { cards }) => sum + cards.length, 0);
   }
 
   /** Encerrar uma tentativa de sair exige um clique explícito na ação com aviso. */
@@ -663,9 +523,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   private meldDrop(at: Point): { area: Rect; index: number } | null {
-    for (const button of this.meldButtons.slice(0, this.meldsShown)) {
-      const area = this.atElement(button, at);
-      if (area && button.dataset.ownMeld !== undefined) return { area, index: Number(button.dataset.ownMeld) };
+    for (const { element, index } of this.melds.own) {
+      const area = this.atElement(element, at);
+      if (area) return { area, index };
     }
     return null;
   }
@@ -724,28 +584,20 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   /** As cartas da jogada: as escolhidas e, para pegar o lixo fechado, a de cima dele. */
   private get offered(): Card[] {
     const { phase, closedPile, pile } = this.view;
-    if (phase === 'play') return this.selectedSeparated?.cards ?? this.picked;
+    if (phase === 'play') return this.separated.selected?.cards ?? this.picked;
     const top = pile.at(-1);
     return phase === 'draw' && closedPile && top ? [top, ...this.picked] : [];
   }
 
   private drawPreview(): void {
-    const visible = this.showPreview && !this.busy && !this.concealed && this.waitingFor(this.view) !== null
+    const visible = this.options.preview && !this.busy && !this.concealed && this.waitingFor(this.view) !== null
       && this.view.phase !== 'chooseDraw' && this.picked.length > 1;
     this.preview.hidden = !visible;
     if (!visible) return;
     const { phase, closedPile, canTakePile } = this.view;
     const cards = this.myTurn && phase === 'draw' && closedPile && canTakePile ? this.offered : this.picked;
     const meld = layMeld(cards, meldRules(this.view));
-    this.previewCards.replaceChildren(...(meld?.cards ?? cards).map((card) =>
-      this.previewFace(card),
-    ));
-  }
-
-  private previewFace(card: Card, tag: 'figure' | 'span' = 'figure'): HTMLElement {
-    return h(tag, { className: isWild(card) ? 'wild' : '' },
-      h('span', { className: 'face', role: 'img', ariaLabel: cardName(card) }, createFront(card)),
-    );
+    this.previewCards.replaceChildren(...(meld?.cards ?? cards).map((card) => meldFace(card)));
   }
 
   private accepts(meld: number): boolean {
@@ -778,8 +630,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     }
     const card = id as Card;
     if (!this.ownHand().includes(card)) return;
-    this.selectedSeparated = null;
-    this.selectedTableMeld = null;
+    this.separated.selected = null;
+    this.melds.selected = null;
     this.picked = this.picked.includes(card)
       ? this.picked.filter((other) => other !== card)
       : [...this.picked, card];
@@ -797,12 +649,11 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     if (this.takes(team, meld)) {
       if (!this.awaiting) this.layDown(meld);
     } else if (team === this.team && this.canLiftAttempt) {
-      this.selectedTableMeld = this.selectedTableMeld === meld ? null : meld;
+      this.melds.selected = this.melds.selected === meld ? null : meld;
       void this.layout(0);
-      if (!this.meldActions.hidden) this.liftButton.focus({ preventScroll: true });
+      this.melds.focusActions();
     } else {
-      this.selectedTableMeld = null;
-      this.meldActions.hidden = true;
+      this.melds.deselect();
       this.inspector.open({ team, meld });
     }
   }
@@ -814,12 +665,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   /** Mostra os encaixes das escolhidas ou, antes da seleção, das recém-obtidas. */
   private fits(team: Team, meld: number): boolean | null {
-    if (this.selectedSeparated) {
+    const { selected } = this.separated;
+    if (selected) {
       return team === this.team && !this.busy && !this.concealed
-        ? layMeld([...this.view.melds[team]![meld]!.cards, ...this.selectedSeparated.cards], meldRules(this.view)) !== null
+        ? layMeld([...this.view.melds[team]![meld]!.cards, ...selected.cards], meldRules(this.view)) !== null
         : null;
     }
-    if (!this.focusing || this.concealed || this.busy || this.waitingFor(this.view) === null || this.view.phase === 'chooseDraw') return null;
+    if (!this.options.focus || this.concealed || this.busy || this.waitingFor(this.view) === null || this.view.phase === 'chooseDraw') return null;
     const { cards } = this.view.melds[team]![meld]!;
     const rules = meldRules(this.view);
     if (this.picked.length === 0) {
@@ -898,30 +750,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   }
 
   protected override tableAimed(): void {
-    this.positionMeldActions();
-  }
-
-  private positionMeldActions(): void {
-    const { selectedTableMeld, selectedMeldAnchor: anchor, meldActions } = this;
-    if (selectedTableMeld === null || !anchor || !this.canLiftAttempt) {
-      meldActions.hidden = true;
-      return;
-    }
-    const board = this.board.getBoundingClientRect();
-    const target = anchor.getBoundingClientRect();
-    const clip = this.camera.stand?.clip ?? { x: 0, y: 0, width: board.width, height: board.height };
-    const left = Math.max(target.left - board.left, clip.x);
-    const right = Math.min(target.right - board.left, clip.x + clip.width);
-    const top = Math.max(target.top - board.top, clip.y);
-    const bottom = Math.min(target.bottom - board.top, clip.y + clip.height);
-    meldActions.hidden = right <= left || bottom <= top;
-    if (meldActions.hidden) return;
-    this.liftButton.textContent = this.liftLabel(selectedTableMeld);
-    const { offsetWidth, offsetHeight } = meldActions;
-    const x = (left + right - offsetWidth) / 2;
-    const y = bottom + offsetHeight + 8 <= clip.y + clip.height ? bottom + 4 : top - offsetHeight - 4;
-    meldActions.style.left = `${Math.max(4, Math.min(x, board.width - offsetWidth - 4))}px`;
-    meldActions.style.top = `${Math.max(4, y)}px`;
+    this.melds.placeActions();
   }
 
   protected drawScore(): void {
@@ -943,18 +772,16 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       this.controls.append(this.revealButton());
       return;
     }
-    if (asked === 'waiting') this.showQuestion();
-    else if (!this.myTurn) {
-      const doing = phase === 'draw' ? 'comprar' : phase === 'chooseDraw' ? 'decidir se fica com a carta' : 'jogar';
-      this.status.textContent = `Esperando ${this.name(turn)} ${doing}`;
-    } else if (phase === 'chooseDraw') {
-      this.showOpeningDraw();
-      return;
-    } else if (phase === 'draw') this.showDraw();
-    else this.showPlay();
+    this.showMoves();
+    if (this.myTurn && phase === 'chooseDraw') return;
     if (this.canSeparateMelds && this.picked.length >= 3) {
       const meld = layMeld(this.picked, meldRules(this.view));
-      if (meld) this.controls.append(this.tool('Separar batida', () => this.separateMeld(meld)));
+      if (meld) this.controls.append(this.tool('Separar batida', () => {
+        if (this.busy || this.awaiting || !this.canSeparateMelds) return;
+        this.separated.add(meld);
+        this.picked = [];
+        this.refresh();
+      }));
     }
     if (this.picked.length === 0) {
       if (canAsk && turn === seat) this.controls.append(this.askButton());
@@ -977,101 +804,32 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     return button;
   }
 
-  private showQuestion(): void {
-    const { turn, seat } = this.view;
-    const partner = partnerOf(turn);
-    if (seat === partner) {
-      this.status.textContent = `${this.name(turn)} pergunta: posso bater?`;
-      this.controls.append(
-        this.button('Sim', () => this.send({ type: 'answer', yes: true })),
-        this.button('Não', () => this.send({ type: 'answer', yes: false }), 'secondary'),
-      );
-    } else {
-      this.status.textContent =
-        seat === turn
-          ? `Esperando ${this.name(partner)} responder se você pode bater`
-          : `${this.name(turn)} perguntou a ${this.name(partner)} se pode bater`;
-    }
-  }
-
-  private get someMeldAccepts(): boolean {
-    return this.view.melds[this.team]!.some((_, index) => this.accepts(index));
-  }
-
-  private showOpeningDraw(): void {
-    const { openingDraw } = this.view;
-    this.status.textContent = openingDraw ? `Ficar com ${cardText(openingDraw)}?` : 'Ficar com a primeira carta?';
-    this.controls.append(
-      this.button('Ficar', () => this.send({ type: 'keepDraw' })),
-      this.button('Puxar outra', () => this.send({ type: 'redraw' }), 'secondary'),
-    );
-  }
-
-  private showDraw(): void {
-    const { canTakePile, closedPile, pile, seat } = this.view;
-    const you = this.isFino(seat) ? 'Você tem uma carta' : 'Sua vez';
-    this.controls.append(this.button('Comprar', () => this.send({ type: 'draw' })));
-    if (!canTakePile) {
-      this.status.textContent = `${you}: compre uma carta`;
-    } else if (!closedPile) {
-      this.status.textContent = `${you}: compre ou pegue os descartes`;
-      this.controls.append(this.button('Descarte', () => this.send({ type: 'take' })));
-    } else {
-      const top = cardText(pile.at(-1)!);
-      const forms = layMeld(this.offered, meldRules(this.view)) !== null;
-      if (forms) this.controls.append(this.button('Pegar descartes', () => this.layDown()));
-      this.status.textContent = forms
-        ? `Baixar um jogo com ${top} e pegar os descartes?`
-        : this.someMeldAccepts
-          ? `Compre ou use ${top} em ${this.focusing ? 'um jogo marcado' : 'um jogo compatível'} para pegar os descartes`
-          : `Compre ou selecione cartas para usar com ${top}`;
-    }
-  }
-
-  private showPlay(): void {
-    const { picked, attempt } = this;
-    const { buried, opening, nextOpening, asked } = this.view;
-    const forms = layMeld(picked, meldRules(this.view)) !== null;
-    const accepted = this.someMeldAccepts;
-    const suggested = picked.length === 0 && this.view.melds[this.team]!.some((_, index) => this.fits(this.team, index));
-    if (forms) this.controls.append(this.button('Baixar jogo', () => this.layDown()));
-    const [only] = picked;
-    if (this.canLiftAttempt) this.controls.append(this.button('Levantar tudo', () => this.send({ type: 'pickUp' }), 'secondary'));
-    if (attempt !== null) {
-      if (picked.length === 1) {
-        this.controls.append(
-          this.button('Encerrar sem sair', () => this.send({ type: 'discard', card: only! }), 'secondary'),
-        );
-      }
-    } else if (picked.length === 1) {
-      this.controls.append(this.button('Descartar', () => this.send({ type: 'discard', card: only! })));
-    }
-    this.status.textContent =
-      this.selectedSeparated
-        ? accepted ? 'Toque no jogo marcado para encaixar a batida' : 'A batida selecionada não encaixa nos seus jogos'
-      : picked.length === 0
-        ? attempt !== null
-          ? `Saída: ${attempt} de ${opening[this.team]} pontos. Baixe mais ou levante as cartas`
-          : buried[this.team]
-            ? `Emburricado: baixe ${opening[this.team]} pontos em jogos, ou descarte`
-            : asked === 'no'
-              ? 'Sem bater nesta vez: baixe jogos ou descarte'
-              : suggested
-                ? 'Selecione uma carta pontilhada para ver seu encaixe'
-                : 'Selecione cartas para baixar ou arraste uma para descartar'
-        : accepted
-          ? 'Arraste as cartas para um jogo compatível ou toque nele'
-          : forms
-            ? 'Arraste as cartas para a sua área ou use Baixar jogo'
-            : picked.length === 1
-              ? attempt === null
-                ? `Descartar ${cardText(only!)}?`
-                : `Se descartar ${cardText(only!)} sem sair, a saída sobe para ${nextOpening}`
-              : 'Ainda não formam um jogo';
+  /** O que fazer agora e os botões de jogada. */
+  private showMoves(): void {
+    const own = this.view.melds[this.team]!;
+    const { text, buttons } = promptFor({
+      view: this.view,
+      picked: this.picked,
+      separated: this.separated.selected !== null,
+      forms: layMeld(this.view.phase === 'play' ? this.picked : this.offered, meldRules(this.view)) !== null,
+      accepted: own.some((_, index) => this.accepts(index)),
+      suggested: this.picked.length === 0 && own.some((_, index) => this.fits(this.team, index)),
+      marked: this.options.focus,
+      attempt: this.attempt,
+      canLift: this.canLiftAttempt,
+      fino: this.isFino(this.view.seat),
+      name: (seat) => this.name(seat),
+    });
+    this.status.textContent = text;
+    this.controls.append(...buttons.map(({ label, action, secondary }) => this.button(
+      label,
+      () => (action === 'layDown' ? this.layDown() : this.send(action)),
+      secondary ? 'secondary' : 'primary',
+    )));
   }
 
   private showResult(): void {
-    const { last, score, winner } = this.view;
+    const { last, winner } = this.view;
     if (!last || this.dialog.open) return;
     const over = winner !== null;
     const title = over
@@ -1089,32 +847,9 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     }
     this.inspector.close();
     this.status.textContent = '';
-    const row = (label: string, values: readonly number[]) =>
-      h('tr', {}, h('th', { scope: 'row' }, label), ...values.map((value) => h('td', {}, points(value))));
-    const part = (label: string, key: keyof TeamResult) =>
-      row(label, last.teams.map((team) => team[key]));
-    const rounding = last.teams.map(({ total, cards, canastas, goingOut, hand, falls }) =>
-      total - (cards + canastas + goingOut + hand + falls),
-    );
     this.dialog.replaceChildren(
       h('h2', {}, title),
-      h(
-        'table',
-        {},
-        h('thead', {}, h('tr', {}, h('th', {}, 'Pontos'), ...score.map((_, team) => h('th', {}, this.teamName(team))))),
-        h(
-          'tbody',
-          {},
-          part('Cartas na mesa', 'cards'),
-          part('Canastras', 'canastas'),
-          part('Batida', 'goingOut'),
-          part('Cartas na mão', 'hand'),
-          part('Quedas', 'falls'),
-          ...(rounding.some((value) => value !== 0) ? [row('Arredondamento', rounding)] : []),
-          part(`Rodada ${this.view.round}`, 'total'),
-          row('Total', score),
-        ),
-      ),
+      resultTable(this.view, last.teams, (team) => this.teamName(team)),
       this.button(over ? this.port.finishLabel : 'Próxima rodada', () => {
         this.dialog.close();
         if (over) this.port.onFinish();
@@ -1143,13 +878,13 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     const area = stand?.area ?? frame.area;
     const sizes = (team: Team) => view.melds[team]!.map(({ cards }) => cards.length);
     const content = {
-      seats: view.handCounts.length, ours: sizes(this.team), opponents: sizes(1 - this.team), style: this.meldStyle,
+      seats: view.handCounts.length, ours: sizes(this.team), opponents: sizes(1 - this.team), style: this.options.meldStyle,
     };
     const hands = this.showOtherHands;
     const table = (this.table = stand
       ? outsideLayout(stand.plan, cardWidth, content, hands, this.camera.facing)
       : overhead && !this.wide
-        ? growingLayout(area, cardWidth, content, hands, this.canastaIndicator === 'label')
+        ? growingLayout(area, cardWidth, content, hands, this.options.canastas === 'label')
         : flatLayout(area, cardWidth, content, hands, this.wide && !overhead));
     this.piles = this.arena
       ? arenaBuracoPiles(table.piles, cardWidth, view.pile.length, view.closedPile, view.mortos.some((count) => count > 0))
@@ -1169,9 +904,8 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
   protected place(geometry: Geometry): Placement[] {
     const { view, incoming } = this;
     const { ours, opponents } = this.table!;
-    this.tags.replaceChildren();
-    this.meldsShown = 0;
-    this.selectedMeldAnchor = null;
+    this.pileLayer.clear();
+    this.melds.begin();
     this.drawZones();
     const first = view.handCounts.map((count, seat) =>
       incoming?.seat === seat ? count - incoming.keys.length : count,
@@ -1183,7 +917,7 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     ];
     const choosingDraw = view.phase === 'chooseDraw' && this.myTurn;
     const roundOver = this.waitingFor(view) === null;
-    const received = this.focusing ? this.received : [];
+    const received = this.options.focus ? this.received : [];
     const hands = this.hands(geometry, {
       look: (card) => {
         if (roundOver) return {};
@@ -1222,18 +956,10 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
       return pose;
     });
     const placements = [...this.onCloth(table), ...this.seatHands(hands)];
-    this.meldButtons.slice(this.meldsShown).forEach((button) => button.remove());
-    this.positionMeldActions();
+    this.melds.finish();
     this.lastKeys = placements.map((placement) => placement.key);
     this.melded = new Set(view.melds.flat().flatMap(({ cards }) => cards));
     return placements;
-  }
-
-  private tag(text: string, at: Point, className = ''): void {
-    const element = h('span', { className }, text);
-    element.style.left = `${at.x}px`;
-    element.style.top = `${at.y}px`;
-    this.tags.append(element);
   }
 
   /** De onde sai uma carta que acabou de ir da mão de `source` para a mesa. */
@@ -1244,52 +970,21 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
 
   private meldPlacements(field: Field, team: Team, { cardWidth }: Geometry): Placement[] {
     const melds = this.view.melds[team]!;
-    const shown = (this.overhead ? melds.map((_, index) => index) : meldOrder(melds))
-      .map((index) => ({ index, meld: melds[index]! }));
-    if (shown.length === 0) return [];
-    const sizes = shown.map(({ meld }) => meld.cards.length);
-    const labels = this.canastaIndicator === 'label';
-    // Só a vista de cima em pé cresce; nas outras, os jogos diminuem até caber.
-    const packed = this.overhead && !this.wide
-      ? flowMelds(sizes, field.melds, cardWidth, this.meldStyle, labels)
-      : fitMelds(sizes, field.melds, cardWidth, this.meldStyle, labels, this.outside ? OUTSIDE_LARGEST : undefined);
-    const { scale, columns, visible, mini, ratio } = packed;
-    const w = cardWidth * scale;
-    const height = w * ratio;
-    // Em terceira pessoa, os jogos ficam no meio do lugar de cada um.
-    const ends = packed.melds.map(({ y, step, perLine }, i) => {
-      const count = sizes[i]!;
-      return y - height / 2 + (columns ? height + (count - 1) * step + FOOT : height * Math.ceil(count / (perLine ?? count)));
+    if (melds.length === 0) return [];
+    const { overhead, outside, wide, options } = this;
+    const arranged = arrangeMelds(melds, field, {
+      cardWidth, style: options.meldStyle, labels: options.canastas === 'label', overhead, outside, wide,
     });
-    const down = this.outside ? Math.max((field.melds.y + field.melds.height - Math.max(...ends)) / 2, 0) : 0;
-    const reach = packed.melds.map(({ x, step, perLine }, i) => {
-      const count = sizes[i]!;
-      return x + w / 2 + (columns ? 0 : ((perLine ?? count) - 1) * step + tailOf(count, labels));
-    });
-    const aside = this.outside && !columns
-      ? Math.max((field.melds.x + field.melds.width - Math.max(...reach)) / 2, 0)
-      : 0;
+    const { columns, mini, scale } = arranged;
     const known = new Set(this.lastKeys);
     let fresh = 0;
-    return shown.flatMap(({ index, meld: { cards } }, i) => {
-      const { step, perLine = cards.length } = packed.melds[i]!;
-      const x = packed.melds[i]!.x + aside;
-      const y = packed.melds[i]!.y + down;
-      const length = (perLine - 1) * step;
-      const lines = Math.ceil(cards.length / perLine);
-      const fits = this.fits(team, index);
-      this.drawMeld(team, index, fits, columns, mini !== null, scale, {
-        x: x - w / 2,
-        y: y - height / 2,
-        width: w + (columns ? 0 : length),
-        height: height * visible + (columns ? length : (lines - 1) * height),
-      });
-      return cards.map((card, at): Placement => ({
+    return arranged.melds.flatMap(({ index, rect, cards }) => {
+      this.drawMeld(team, index, arranged, rect);
+      return melds[index]!.cards.map((card, at): Placement => ({
         key: card,
         from: known.has(card) || this.melded.has(card) ? undefined : this.fromSource(fresh++),
         card,
-        x: x + (columns ? 0 : (at % perLine) * step),
-        y: y + (columns ? at * step : Math.floor(at / perLine) * height),
+        ...cards[at]!,
         scale,
         ...(mini ? { mini } : columns && { index: 'top' as const }),
         ...(isWild(card) && { mark: 'wild' }),
@@ -1297,167 +992,35 @@ export class BuracoTable extends BaseTable<BuracoEvent, BuracoView, BuracoAction
     });
   }
 
-  /** O contorno, o selo e o toque de um jogo, por cima das cartas dele. */
-  private drawMeld(team: Team, index: number, fits: boolean | null, columns: boolean, mini: boolean, scale: number, rect: Rect): void {
-    const meld = this.view.melds[team]![index]!;
-    const { canastaSize } = this.view;
-    const count = meld.cards.length;
+  private drawMeld(team: Team, index: number, shape: Parameters<MeldLayer['draw']>[1], rect: Rect): void {
+    const own = team === this.team;
+    const fits = this.fits(team, index);
     const takes = this.takes(team, index);
-    const markTakes = takes && (this.focusing || this.selectedSeparated !== null);
-    const preview = fits === true && this.picked.length === 0 && !this.selectedSeparated && !takes;
-    const clean = meld.wilds.length === 0;
-    const canasta = isCanasta(meld, this.view);
-    const button = (this.meldButtons[this.meldsShown++] ??= h('button', { type: 'button' }, h('span')));
-    const hint = fits ? (team === this.team ? 'fits' : 'serves') : fits === false ? 'faded' : '';
-    const kind = markTakes ? 'takes' : preview ? 'preview' : hint;
-    const separate = meld.kind === 'set' && this.view.melds[team]!.some((other) =>
-      other !== meld && other.kind === 'set' && rankOf(other.cards[0]!) === rankOf(meld.cards[0]!),
-    );
-    button.className = `meld team-${team} ${columns ? 'column' : 'row'} ${kind}`;
-    if (team === this.team) button.dataset.ownMeld = String(index);
-    else delete button.dataset.ownMeld;
-    button.classList.toggle('separate', separate);
-    const border = canasta && this.canastaIndicator === 'border';
-    button.classList.toggle('canasta-clean', border && clean);
-    button.classList.toggle('canasta-dirty', border && !clean);
-    // Cartas pequenas: o selo não pode cobrir os índices.
-    const small = !columns && !mini && rect.height < 44;
-    button.classList.toggle('small', small);
-    button.classList.toggle('mini', mini);
-    const canSelect = team === this.team && this.canLiftAttempt && !takes;
-    const selected = canSelect && index === this.selectedTableMeld;
-    button.classList.toggle('lift-selected', selected);
-    button.ariaPressed = canSelect ? String(selected) : null;
-    if (selected) this.selectedMeldAnchor = button;
-    let dragged = false;
-    button.classList.toggle('movable', canSelect);
-    button.onpointerdown = canSelect ? (event) => {
-      dragged = false;
-      trackDrag(event, () => this.board.getBoundingClientRect(), (at) => {
-        dragged = true;
-        if (!this.canLiftAttempt) return;
-        this.draggedMeld = index;
-        this.showSourceDrag(`meld-${index}`, at, scale, meld.cards[0]);
-      }, (dropped) => this.releaseWithGeometry(dropped), this.gestures.signal);
-    } : null;
-    button.onclick = () => {
-      if (!dragged) this.tapMeld(team, index);
-      dragged = false;
-    };
-    button.ariaLabel =
-      `${meldName(meld)}, ${count} cartas${canasta ? `, canastra ${clean ? 'limpa' : 'suja'}` : ''}. ` +
-      `${this.teamName(team)}. ${preview ? 'Encaixa carta recém-obtida. ' : ''}${takes ? 'Juntar as cartas escolhidas' : canSelect ? 'Selecionar batida' : 'Ver de perto'}`;
-    const seal = button.firstElementChild as HTMLElement;
-    const { offered } = this;
-    // Perto da canastra, quanto falta importa; antes disso, é só mais texto na mesa.
-    const near = count >= canastaSize - 2 && count < canastaSize && meld.wilds.length <= 1;
-    seal.className = markTakes ? 'joins' : canasta ? (clean ? 'clean' : 'dirty') : 'near';
-    seal.textContent = markTakes
-      ? `+ ${offered.length === 1 ? cardText(offered[0]!) : offered.length}`
-      : canasta
-        ? this.canastaIndicator === 'label' ? (clean ? 'Limpa' : 'Suja') : ''
-        : near ? `${count}${small || mini ? '/' : ' de '}${canastaSize}` : '';
-    this.position(button, rect);
-    // Um botão que já está na tela não sai dela: o toque em andamento e o foco continuam.
-    if (!button.isConnected) this.meldLayer.append(button);
+    const separated = this.separated.selected !== null;
+    this.melds.draw({
+      view: this.view, team, index, own, fits, takes,
+      teamName: this.teamName(team),
+      markTakes: takes && (this.options.focus || separated),
+      preview: fits === true && this.picked.length === 0 && !separated && !takes,
+      liftable: own && this.canLiftAttempt && !takes,
+      offered: this.offered,
+      canastas: this.options.canastas,
+    }, shape, rect);
   }
 
   private pilePlacements({ cardWidth }: Geometry): Placement[] {
-    const { view, arena } = this;
+    const { view } = this;
     const active = this.myTurn && !this.concealed && !this.busy && !this.awaiting && view.phase === 'draw';
-    const canDraw = active && view.stockCount > 0;
-    const canTake = active && view.canTakePile;
-    const discard = !this.concealed && !this.busy ? this.pileDiscard : null;
-    const laid = this.piles!;
-    const { scale, mortoScale, stock, mortos } = laid;
-    const reserveCount = view.mortos.filter((count) => count > 0).length;
-    const slots = arena ? arenaBuracoSlots(this.table!.piles, reserveCount > 0) : null;
-    if (slots) this.drawArenaSlots([
-      { rect: slots.stock, text: `Compra · ${view.stockCount}`, active: canDraw },
-      ...(slots.mortos ? [{ rect: slots.mortos, text: `Mortos · ${reserveCount}` }] : []),
-      { rect: slots.discard, text: view.pile.length > 0 || discard ? '' : 'Descarte · 0', active: Boolean(discard) || canTake },
-    ]);
-    const w = cardWidth * scale;
-    const placements: Placement[] = [];
-
-    const shown = Math.min(view.stockCount, STOCK_SHOWN);
-    if (canDraw) {
-      const rise = (shown - 1) * 0.4;
-      this.highlightDraw({ x: stock.x - w / 2, y: stock.y - w * 0.7 - rise, width: w, height: w * 1.4 + rise });
-    }
-    if (canTake) this.highlightDraw(laid.pileRect);
-    for (let i = 0; i < shown; i++) {
-      placements.push({
-        key: stockKey(view.stockCount - shown + i),
-        from: this.mortoAsStock ? mortoKey(0, i) : deckKey(i),
-        card: null,
-        x: stock.x,
-        y: stock.y - i * 0.4,
-        scale,
-        ...(i === shown - 1 && canDraw && { tap: STOCK_TAP, label: 'Comprar uma carta' }),
-      });
-    }
-    if (shown > 0 && !arena) {
-      this.tag(`Monte · ${view.stockCount}`, { x: stock.x - w / 2, y: stock.y + w * 0.7 + 3 }, canDraw ? 'count draw-ready' : 'count');
-    }
-
-    let used = shown;
-    view.mortos.forEach((count, morto) => {
-      for (let i = 0; i < count; i++) {
-        placements.push({
-          key: mortoKey(morto, i),
-          from: deckKey(used++),
-          card: null,
-          x: mortos.x,
-          y: mortos.y + (morto === 0 ? 1 : -1) * w * 0.38 - i * 0.2,
-          // Atravessados, como na mesa, para não confundir com o monte.
-          rotation: 90,
-          scale: mortoScale,
-        });
-      }
+    return this.pileLayer.place({
+      view, cardWidth,
+      laid: this.piles!,
+      slots: this.arena ? arenaBuracoSlots(this.table!.piles, view.mortos.some((count) => count > 0)) : null,
+      canDraw: active && view.stockCount > 0,
+      canTake: active && view.canTakePile,
+      discard: !this.concealed && !this.busy ? this.pileDiscard : null,
+      ending: this.attempt !== null,
+      mortoAsStock: this.mortoAsStock,
+      discardedFrom: this.fromSource(0),
     });
-
-    view.pile.forEach((card, i) => {
-      placements.push({
-        key: card,
-        from: this.fromSource(0),
-        card,
-        ...laid.pile[i]!,
-        scale,
-        index: 'pile',
-        ...(isWild(card) && { mark: 'wild' }),
-        ...(canTake && { look: 'playable' as const, tap: PILE_TAP }),
-      });
-    });
-    if (discard) {
-      const ending = this.attempt !== null;
-      const target = h('button', {
-        className: 'pile-discard',
-        type: 'button',
-        ariaLabel: ending ? `Encerrar sem sair e descartar ${cardName(discard)}` : `Descartar ${cardName(discard)} na pilha`,
-        onclick: () => this.tap(PILE_TAP),
-      }, h('span', {}, ending ? 'Encerrar sem sair' : `Descarte · ${view.pileCount}`));
-      this.position(target, slots?.discard ?? laid.pileRect);
-      this.tags.append(target);
-    } else if (view.pile.length > 0) {
-      const { x, y, width, height } = laid.pileRect;
-      const all = h('button', {
-        className: canTake ? 'see-pile draw-ready' : 'see-pile',
-        type: 'button', onclick: () => this.inspector.open('pile'),
-      });
-      all.append(h('span', {}, `Descarte · ${view.pileCount}`));
-      all.ariaLabel = `Ver a pilha de descarte (${view.pileCount} ${view.pileCount === 1 ? 'carta' : 'cartas'})`;
-      Object.assign(all.style, slots
-        ? { left: `${x + width / 2}px`, top: `${slots.discard.y + slots.discard.height}px` }
-        : { left: `${x + width}px`, top: `${y + height}px` });
-      this.tags.append(all);
-    }
-    return placements;
-  }
-
-  private highlightDraw(area: Rect): void {
-    const outline = h('div', { className: 'draw-outline', ariaHidden: 'true' });
-    this.position(outline, area);
-    this.tags.append(outline);
   }
 }

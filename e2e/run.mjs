@@ -112,6 +112,19 @@ for (const size of [[320, 568], [667, 375]]) for (const position of ['above', 'b
   });
 }
 
+add('buraco: as opções do menu mudam a mesa', SCREENS['em pé'], {}, 'buraco', 1, async (page) => {
+  const choose = (name, label) => page.run(`[...document.querySelectorAll('input[name="${name}"]')]
+    .find((input) => input.closest('label').textContent.startsWith('${label}')).click()`);
+  await expect(page, `document.querySelector('.canasta-clean') !== null`, 'a borda da canastra não aparece');
+  await choose('canasta-indicator', 'Texto');
+  await sleep(100);
+  await expect(page, `document.querySelector('.canasta-clean') === null && document.querySelector('.meld .clean').textContent === 'Limpa'`, 'a canastra não mudou para texto');
+  await choose('meld-style', 'Inteiras, em colunas');
+  await sleep(100);
+  await expect(page, `document.querySelector('.meld.column') !== null`, 'os jogos não ficaram em colunas');
+  await expect(page, `localStorage.getItem('opendeck:buraco-canasta-indicator:') === 'label'`, 'a opção não foi guardada');
+});
+
 const filter = process.argv[2] ?? '';
 const queue = cases.filter(({ name }) => name.includes(filter));
 const total = queue.length;
